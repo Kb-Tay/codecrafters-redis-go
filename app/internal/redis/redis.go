@@ -2,6 +2,7 @@ package redis
 
 import (
 	"errors"
+	"slices"
 	"sync"
 	"time"
 )
@@ -89,4 +90,31 @@ func (r *Redis) PushToList(key, value string) (int, error) {
 
 	entry.List = append(entry.List, element)
 	return len(entry.List), nil
+}
+
+func (r *Redis) GetElements(key string, start, end int) ([]Entry, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	entry, ok := r.store[key]
+	if !ok {
+		return nil, nil
+	}
+	if entry.T != ListType {
+		return nil, ErrWrongType
+	}
+
+	length := len(entry.List)
+	if start < 0 {
+		start = max(0, length+start)
+	}
+	if end < 0 {
+		end += length
+	}
+	end = min(end, length-1)
+	if start > end {
+		return nil, nil
+	}
+
+	return slices.Clone(entry.List[start : end+1]), nil
 }

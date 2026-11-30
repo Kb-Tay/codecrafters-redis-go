@@ -1,13 +1,18 @@
 package command
 
 import (
+	"errors"
+	"fmt"
 	"log"
 	"net"
+	"strconv"
 	"time"
 
 	"github.com/codecrafters-io/redis-starter-go/app/internal/redis"
 	"github.com/codecrafters-io/redis-starter-go/app/internal/resp"
 )
+
+var errInvalidInteger = errors.New("ERR value is not an integer or out of range")
 
 func write(conn net.Conn, s string) {
 	if _, err := conn.Write([]byte(s)); err != nil {
@@ -17,6 +22,10 @@ func write(conn net.Conn, s string) {
 
 func writeSuccess(conn net.Conn) {
 	write(conn, "+OK\r\n")
+}
+
+func invalidCommand(name string) error {
+	return fmt.Errorf("Invalid %s command", name)
 }
 
 func Exec(args []string, i int, conn net.Conn, r *redis.Redis) int {
@@ -64,7 +73,7 @@ func Exec(args []string, i int, conn net.Conn, r *redis.Redis) int {
 		v, ok, err := r.Get(args[i+1])
 		switch {
 		case err != nil:
-			write(conn, "-"+err.Error()+"\r\n")
+			write(conn, resp.Error(err))
 		case ok:
 			write(conn, resp.BulkStr(v))
 		default:
@@ -74,26 +83,46 @@ func Exec(args []string, i int, conn net.Conn, r *redis.Redis) int {
 
 	case "RPUSH":
 		if len(args)-i < 3 {
-			log.Println("Invalid RPUSH command")
+			log.Println(invalidCommand(command))
 			return 0
 		}
 
 		k, items := args[i+1], args[i+2:]
 
-		for i, item := range(items) {
+		for i, item := range items {
 			length, err := r.PushToList(k, item)
 
 			if err != nil {
-				write(conn, "-"+err.Error()+"\r\n")
+				write(conn, resp.Error(err))
 				return 0
-			} 
+			}
 
-			if i == len(items) - 1 {
+			if i == len(items)-1 {
 				write(conn, resp.Integer(length))
 			}
 		}
 
 		return 2 + len(items)
+
+	case "LRANGE":
+		if len(args)-i < 4 {
+			log.Println(invalidCommand(command))
+			return 0
+		}
+		start, startErr := strconv.Atoi(args[i+2])
+		end, endErr := strconv.Atoi(args[i+3])
+		if startErr != nil || endErr != nil {
+			write(conn, resp.Error(errInvalidInteger))
+			return 4
+		}
+
+		items, err := r.GetElements(args[i+1], start, end)
+		if err != nil {
+			write(conn, resp.Error(err))
+		} else {
+			write(conn, resp.List(items))
+		}
+		return 4
 
 	default:
 	}
