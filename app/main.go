@@ -6,12 +6,13 @@ import (
 	"log"
 	"net"
 	"os"
+	"time"
 
+	"github.com/codecrafters-io/redis-starter-go/app/internal/redis"
 	"github.com/codecrafters-io/redis-starter-go/app/internal/resp"
-	"github.com/codecrafters-io/redis-starter-go/app/internal/store"
 )
 
-func handle(conn net.Conn, store store.Store) {
+func handle(conn net.Conn, r redis.Redis) {
 	defer conn.Close()
 
 	addr := conn.RemoteAddr()
@@ -53,17 +54,46 @@ func handle(conn net.Conn, store store.Store) {
 				}
 
 				if args[i] == "SET" {
-					store.Set(args[i+1], args[i+2])
+					r.Set(args[i+1], args[i+2])
+
+					if (len(args) > 3 && (args[i+3] == "EX" || args[i+3] == "PX")) {
+						var u string
+						if args[i+3] == "EX" {
+							u = "s"
+						} else {
+							u = "ms"
+						}
+						ttl, err := time.ParseDuration(args[i+4] + u)
+						if err != nil {
+							log.Println("Invalid Duration")
+							return
+						}
+						r.SetTtl(args[i+1], ttl)
+						i += 2
+					}
+
+					i += 2
+
 					if _, err := conn.Write([]byte("+OK\r\n")); err != nil {
 						return
 					}
 				}
 
 				if args[i] == "GET" {
-					v := store.Get(args[i+1])
-					if _, err := conn.Write([]byte(resp.BulkStr(v))); err != nil {
-						return
+					v, ok := r.Get(args[i+1])
+					
+					if !ok {
+						if _, err := conn.Write([]byte("$-1\r\n")); err != nil {
+							return
+						}
+					} else {
+						if _, err := conn.Write([]byte(resp.BulkStr(v))); err != nil {
+							return
+						}
 					}
+
+
+					i += 1
 				}
 
 				i += 1
@@ -88,7 +118,7 @@ func main() {
 		os.Exit(1)
 	}
 	
-	var store = store.New()
+	var r = redis.New()
 
 	for {
 		conn, err := l.Accept()
@@ -101,6 +131,6 @@ func main() {
 			os.Exit(1)
 		}
 
-		go handle(conn, store)
+		go handle(conn, r)
 	}
 }
