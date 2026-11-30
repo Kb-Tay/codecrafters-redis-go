@@ -35,7 +35,7 @@ func Exec(args []string, i int, conn net.Conn, r *redis.Redis) int {
 		offset := 1
 		k, v := args[i+1], args[i+2]
 		offset += 2
-		r.Set(k, v)
+		var ttl time.Duration
 		if i+3 < len(args) && (args[i+3] == "EX" || args[i+3] == "PX") {
 			if i+4 >= len(args) {
 				return 0
@@ -48,34 +48,42 @@ func Exec(args []string, i int, conn net.Conn, r *redis.Redis) int {
 				unit = "ms"
 			}
 
-			ttl, err := time.ParseDuration(args[i+4] + unit)
+			var err error
+			ttl, err = time.ParseDuration(args[i+4] + unit)
 			if err != nil || ttl <= 0 {
 				return 0
 			}
-			r.SetTtl(k, ttl)
 			offset += 2
 		}
 
+		r.Set(k, v, ttl)
 		writeSuccess(conn)
 		return offset
 
 	case "GET":
-		v, ok := r.Get(args[i+1])
-		if ok {
+		v, ok, err := r.Get(args[i+1])
+		switch {
+		case err != nil:
+			write(conn, "-"+err.Error()+"\r\n")
+		case ok:
 			write(conn, resp.BulkStr(v))
-		} else {
+		default:
 			write(conn, "$-1\r\n")
 		}
 		return 2
 
 	case "RPUSH":
-		if len(args) < 3 {
+		if len(args)-i < 3 {
 			log.Println("Invalid RPUSH command")
 			return 0
 		}
 		k, e := args[i+1], args[i+2]
-		l := r.PushToList(k, e)
-		write(conn, resp.Integer(l))
+		length, err := r.PushToList(k, e)
+		if err != nil {
+			write(conn, "-"+err.Error()+"\r\n")
+		} else {
+			write(conn, resp.Integer(length))
+		}
 
 		return 3
 

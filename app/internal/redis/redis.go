@@ -1,42 +1,92 @@
 package redis
 
 import (
+	"errors"
+	"sync"
 	"time"
 )
 
+type EntryType int
+
+const (
+	StringType EntryType = iota
+	ListType
+)
+
+var ErrWrongType = errors.New("WRONGTYPE Operation against a key holding the wrong kind of value")
+
+type Entry struct {
+	T      EntryType
+	String string
+	List   []Entry
+}
+
+func StringEntry(s string) *Entry {
+	return &Entry{T: StringType, String: s}
+}
+
+func ListEntry(l []Entry) *Entry {
+	return &Entry{T: ListType, List: l}
+}
+
+func SingleListEntry(e Entry) *Entry {
+	return ListEntry([]Entry{e})
+}
+
 type Redis struct {
-	store map[string]string
-	list_store map[string][]string
+	mu    sync.RWMutex
+	store map[string]*Entry
 }
 
 func New() *Redis {
-	s := Redis{store: make(map[string]string), list_store: make(map[string][]string)}
-	return &s
+	return &Redis{store: make(map[string]*Entry)}
 }
 
-func (r *Redis) Set(key string, value string) {
-	r.store[key] = value
+func (r *Redis) Set(key, value string, ttl time.Duration) {
+	entry := StringEntry(value)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.store[key] = entry
+	if ttl > 0 {
+		time.AfterFunc(ttl, func() {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if r.store[key] == entry {
+				delete(r.store, key)
+			}
+		})
+	}
 }
 
-func (r *Redis) SetTtl(key string, ttl time.Duration) {
-	time.AfterFunc(ttl, func() {
-		delete(r.store, key)	
-	})
-}
+func (r *Redis) Get(key string) (string, bool, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 
-func (r *Redis) Get(key string) (string, bool) {
-	v, ok := r.store[key]
-	return v, ok
-}
-
-func (r *Redis) PushToList(k string, e string) int {
-	_, ok := r.list_store[k]
-
+	entry, ok := r.store[key]
 	if !ok {
-		r.list_store[k] = make([]string, 0)
-	} 
+		return "", false, nil
+	}
+	if entry.T != StringType {
+		return "", false, ErrWrongType
+	}
+	return entry.String, true, nil
+}
 
-	r.list_store[k] = append(r.list_store[k], e)
+func (r *Redis) PushToList(key, value string) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 
-	return len(r.list_store[k])
+	element := *StringEntry(value)
+	entry, ok := r.store[key]
+	if !ok {
+		r.store[key] = SingleListEntry(element)
+		return 1, nil
+	}
+	if entry.T != ListType {
+		return 0, ErrWrongType
+	}
+
+	entry.List = append(entry.List, element)
+	return len(entry.List), nil
 }
