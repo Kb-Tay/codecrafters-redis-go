@@ -12,7 +12,10 @@ import (
 	"github.com/codecrafters-io/redis-starter-go/app/internal/resp"
 )
 
-var errInvalidInteger = errors.New("ERR value is not an integer or out of range")
+var (
+	errInvalidInteger = errors.New("ERR value is not an integer or out of range")
+	errLPushArity     = errors.New("ERR wrong number of arguments for 'lpush' command")
+)
 
 func write(conn net.Conn, s string) {
 	if _, err := conn.Write([]byte(s)); err != nil {
@@ -103,6 +106,21 @@ func Exec(args []string, i int, conn net.Conn, r *redis.Redis) int {
 		}
 
 		return 2 + len(items)
+
+	case "LPUSH":
+		count := len(args) - i
+		if count < 3 {
+			write(conn, resp.Error(errLPushArity))
+			return count
+		}
+
+		length, err := r.PrependToList(args[i+1], args[i+2:])
+		if err != nil {
+			write(conn, resp.Error(err))
+		} else {
+			write(conn, resp.Integer(length))
+		}
+		return count
 
 	case "LRANGE":
 		if len(args)-i < 4 {

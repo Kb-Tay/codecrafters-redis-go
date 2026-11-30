@@ -92,6 +92,29 @@ func (r *Redis) PushToList(key, value string) (int, error) {
 	return len(entry.List), nil
 }
 
+func (r *Redis) PrependToList(key string, values []string) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	entry, ok := r.store[key]
+	if !ok {
+		entry = ListEntry(nil)
+	} else if entry.T != ListType {
+		return 0, ErrWrongType
+	}
+	if len(values) == 0 {
+		return len(entry.List), nil
+	}
+
+	entries := make([]Entry, 0, len(values)+len(entry.List))
+	for _, value := range slices.Backward(values) {
+		entries = append(entries, *StringEntry(value))
+	}
+	entry.List = append(entries, entry.List...)
+	r.store[key] = entry
+	return len(entry.List), nil
+}
+
 func (r *Redis) GetElements(key string, start, end int) ([]Entry, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
