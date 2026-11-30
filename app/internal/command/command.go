@@ -77,15 +77,23 @@ func Exec(args []string, i int, conn net.Conn, r *redis.Redis) int {
 			log.Println("Invalid RPUSH command")
 			return 0
 		}
-		k, e := args[i+1], args[i+2]
-		length, err := r.PushToList(k, e)
-		if err != nil {
-			write(conn, "-"+err.Error()+"\r\n")
-		} else {
-			write(conn, resp.Integer(length))
+
+		k, items := args[i+1], args[i+2:]
+
+		for i, item := range(items) {
+			length, err := r.PushToList(k, item)
+
+			if err != nil {
+				write(conn, "-"+err.Error()+"\r\n")
+				return 0
+			} 
+
+			if i == len(items) - 1 {
+				write(conn, resp.Integer(length))
+			}
 		}
 
-		return 3
+		return 2 + len(items)
 
 	default:
 	}
