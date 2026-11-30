@@ -21,7 +21,7 @@ func writeSuccess(conn net.Conn) {
 func Exec(args []string, i int, conn net.Conn, r redis.Redis) int {
 	command := args[i]
 
-	switch(command) {
+	switch command {
 	case "PING":
 		write(conn, "+PONG")
 		return 1
@@ -33,20 +33,22 @@ func Exec(args []string, i int, conn net.Conn, r redis.Redis) int {
 	case "SET":
 		offset := 1
 		k, v := args[i+1], args[i+2]
-		r.Set(k, v)
-
 		offset += 2
-		if len(args) > 3 && (args[i+3] == "EX" || args[i+3] == "PX") {
-			
+		r.Set(k, v)
+		if i+3 < len(args) && (args[i+3] == "EX" || args[i+3] == "PX") {
+			if i+4 >= len(args) {
+				return 0
+			}
+
 			var unit string
 			if args[i+3] == "EX" {
-				unit = "s"	
+				unit = "s"
 			} else {
 				unit = "ms"
 			}
 
 			ttl, err := time.ParseDuration(args[i+4] + unit)
-			if err != nil {
+			if err != nil || ttl <= 0 {
 				return 0
 			}
 			r.SetTtl(k, ttl)
@@ -61,12 +63,10 @@ func Exec(args []string, i int, conn net.Conn, r redis.Redis) int {
 		if ok {
 			write(conn, resp.BulkStr(v))
 		} else {
-			write(conn, resp.BulkStr("$-1"))
+			write(conn, "$-1")
 		}
 		return 2
 	default:
 	}
 	return 0
 }
-
-
