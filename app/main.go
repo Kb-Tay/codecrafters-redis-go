@@ -26,6 +26,7 @@ func handle(conn net.Conn, r redis.Redis) {
 		if len(args) == 0 {
 			return
 		}
+		fmt.Println(args)
 		if command.Exec(args, 0, conn, r) == 0 {
 			log.Println("Failed to parse command")
 			return

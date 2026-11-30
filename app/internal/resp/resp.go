@@ -78,6 +78,7 @@ func ParseArg(r *bufio.Reader) []string {
 
 // Parse reads one command. A zero byte count with no error means the command
 // is incomplete.
+/**
 func Parse(s string) ([]string, int, error) {
 	if len(s) == 0 {
 		return nil, 0, nil
@@ -120,6 +121,7 @@ func Parse(s string) ([]string, int, error) {
 	return args, consumed, nil
 }
 
+
 func parseLength(s string) (int, int, error) {
 	end := strings.Index(s, "\r\n")
 	if end < 0 {
@@ -132,7 +134,13 @@ func parseLength(s string) (int, int, error) {
 	}
 	return length, end + 2, nil
 }
+*/
 
 func BulkStr(s string) string {
 	return fmt.Sprintf("$%d\r\n%s\r\n", len(s), s)
 }
+
+func Integer(i int) string {
+	return fmt.Sprintf(":%d\r\n", i)
+}
+

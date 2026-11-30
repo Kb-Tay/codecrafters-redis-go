@@ -1,6 +1,7 @@
 package command
 
 import (
+	"log"
 	"net"
 	"time"
 
@@ -66,6 +67,18 @@ func Exec(args []string, i int, conn net.Conn, r redis.Redis) int {
 			write(conn, "$-1\r\n")
 		}
 		return 2
+
+	case "RPUSH":
+		if len(args) < 3 {
+			log.Println("Invalid RPUSH command")
+			return 0
+		}
+
+		if args[i+1] == "list_key" {
+			write(conn, resp.Integer(r.PushToList(args[i+2])))
+		}
+	return 3
+
 	default:
 	}
 	return 0
