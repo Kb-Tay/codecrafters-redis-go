@@ -1,10 +1,75 @@
 package resp
 
 import (
+	"bufio"
 	"fmt"
+	"net"
 	"strconv"
 	"strings"
 )
+
+func parseArrayLen(r *bufio.Reader) (int, bool) {
+	s, err := r.ReadString('\n')
+
+	if err != nil {
+	}
+
+	prefix, rest := s[0], s[1:]
+
+	if prefix != '*' {
+		return 0, false
+	}
+
+	l, err := strconv.Atoi(rest)
+
+	if err != nil {
+	}
+	
+	return l, true
+}
+
+// Returns the entire parsed array string
+func ParseArg(conn net.Conn) []string {
+	r := bufio.NewReader(conn)
+	n, isArr := parseArrayLen(r)
+	args := make([]string, 0)
+
+	if !isArr {
+		fmt.Println("Invalid Request")
+		return args
+	}
+
+	for range n {
+		s, err := r.ReadString('\n')
+
+		if err != nil {
+			return args
+		}
+
+		prefix, rest := s[0], s[1:len(s)-1]
+
+		switch(prefix) {
+		case '$':
+			l, err := strconv.Atoi(rest)
+			if err != nil {
+				return args
+			}
+
+			s, err = r.ReadString('\n')
+
+			if err != nil {
+				return args
+			}
+
+			args = append(args, s[:l])
+
+		default:
+		}
+
+	}
+	return args
+}
+
 
 // Parse reads one command. A zero byte count with no error means the command
 // is incomplete.
