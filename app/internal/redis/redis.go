@@ -1,17 +1,16 @@
 package redis
 
 import (
-	"log"
 	"time"
 )
 
 type Redis struct {
 	store map[string]string
-	list []string
+	list_store map[string][]string
 }
 
 func New() *Redis {
-	s := Redis{store: make(map[string]string), list: make([]string, 0)}
+	s := Redis{store: make(map[string]string), list_store: make(map[string][]string)}
 	return &s
 }
 
@@ -30,8 +29,14 @@ func (r *Redis) Get(key string) (string, bool) {
 	return v, ok
 }
 
-func (r *Redis) PushToList(e string) int {
-	r.list = append(r.list, e)
-	log.Println(r.list)
-	return len(r.list)
+func (r *Redis) PushToList(k string, e string) int {
+	_, ok := r.list_store[k]
+
+	if !ok {
+		r.list_store[k] = make([]string, 0)
+	} 
+
+	r.list_store[k] = append(r.list_store[k], e)
+
+	return len(r.list_store[k])
 }

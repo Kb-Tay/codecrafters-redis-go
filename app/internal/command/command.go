@@ -73,11 +73,11 @@ func Exec(args []string, i int, conn net.Conn, r *redis.Redis) int {
 			log.Println("Invalid RPUSH command")
 			return 0
 		}
+		k, e := args[i+1], args[i+2]
+		l := r.PushToList(k, e)
+		write(conn, resp.Integer(l))
 
-		if args[i+1] == "list_key" {
-			write(conn, resp.Integer(r.PushToList(args[i+2])))
-		}
-	return 3
+		return 3
 
 	default:
 	}
