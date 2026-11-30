@@ -19,7 +19,7 @@ func writeSuccess(conn net.Conn) {
 	write(conn, "+OK\r\n")
 }
 
-func Exec(args []string, i int, conn net.Conn, r redis.Redis) int {
+func Exec(args []string, i int, conn net.Conn, r *redis.Redis) int {
 	command := args[i]
 
 	switch command {

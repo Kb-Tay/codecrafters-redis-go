@@ -10,9 +10,9 @@ type Redis struct {
 	list []string
 }
 
-func New() Redis {
+func New() *Redis {
 	s := Redis{store: make(map[string]string), list: make([]string, 0)}
-	return s
+	return &s
 }
 
 func (r *Redis) Set(key string, value string) {

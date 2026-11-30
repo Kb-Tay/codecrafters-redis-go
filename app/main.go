@@ -13,7 +13,7 @@ import (
 	"github.com/codecrafters-io/redis-starter-go/app/internal/resp"
 )
 
-func handle(conn net.Conn, r redis.Redis) {
+func handle(conn net.Conn, r *redis.Redis) {
 	defer conn.Close()
 
 	addr := conn.RemoteAddr()
