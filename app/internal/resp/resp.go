@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"fmt"
 	"io"
-	"net"
 	"strconv"
 	"strings"
 )
@@ -29,28 +28,26 @@ func parseArrayLen(r *bufio.Reader) (int, bool) {
 	return l, true
 }
 
-// Returns the entire parsed array string
-func ParseArg(conn net.Conn) []string {
-	r := bufio.NewReader(conn)
+// ParseArg reads one RESP array from r.
+func ParseArg(r *bufio.Reader) []string {
 	n, isArr := parseArrayLen(r)
 	args := make([]string, 0)
 
 	if !isArr {
-		fmt.Println("Invalid Request")
-		return args
+		return nil
 	}
 
 	for range n {
 		s, err := r.ReadString('\n')
 		if err != nil || len(s) == 0 {
-			return args
+			return nil
 		}
 		if !strings.HasSuffix(s, "\r\n") {
-			return args
+			return nil
 		}
 		s = strings.TrimSuffix(s, "\r\n")
 		if len(s) < 2 {
-			return args
+			return nil
 		}
 		prefix, rest := s[0], s[1:]
 
@@ -58,21 +55,21 @@ func ParseArg(conn net.Conn) []string {
 		case '$':
 			l, err := strconv.Atoi(rest)
 			if err != nil || l < 0 {
-				return args
+				return nil
 			}
 
 			payload := make([]byte, l)
 			if _, err := io.ReadFull(r, payload); err != nil {
-				return args
+				return nil
 			}
 			ending := make([]byte, 2)
 			if _, err := io.ReadFull(r, ending); err != nil || string(ending) != "\r\n" {
-				return args
+				return nil
 			}
 			args = append(args, string(payload))
 
 		default:
-			return args
+			return nil
 		}
 
 	}

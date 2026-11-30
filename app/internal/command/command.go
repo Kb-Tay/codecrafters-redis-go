@@ -9,13 +9,13 @@ import (
 )
 
 func write(conn net.Conn, s string) {
-	if _, err := conn.Write([]byte(s + "\r\n")); err != nil {
+	if _, err := conn.Write([]byte(s)); err != nil {
 		return
 	}
 }
 
 func writeSuccess(conn net.Conn) {
-	write(conn, "+OK")
+	write(conn, "+OK\r\n")
 }
 
 func Exec(args []string, i int, conn net.Conn, r redis.Redis) int {
@@ -23,7 +23,7 @@ func Exec(args []string, i int, conn net.Conn, r redis.Redis) int {
 
 	switch command {
 	case "PING":
-		write(conn, "+PONG")
+		write(conn, "+PONG\r\n")
 		return 1
 
 	case "ECHO":
@@ -63,7 +63,7 @@ func Exec(args []string, i int, conn net.Conn, r redis.Redis) int {
 		if ok {
 			write(conn, resp.BulkStr(v))
 		} else {
-			write(conn, "$-1")
+			write(conn, "$-1\r\n")
 		}
 		return 2
 	default:

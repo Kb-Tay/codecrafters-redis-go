@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"log"
@@ -18,23 +19,17 @@ func handle(conn net.Conn, r redis.Redis) {
 	addr := conn.RemoteAddr()
 	log.Printf("Client connected: %s", addr)
 	defer log.Printf("Client disconnected: %s", addr)
-	
-	args := resp.ParseArg(conn)
-	fmt.Println(args)
 
-	if len(args) <= 0 {
-		return
-	}
-
-	i := 0
-	for i < len(args) {
-		n := command.Exec(args, i, conn, r)
-		if n == 0 {
-			log.Println("Failed to parse command")
-			break
+	reader := bufio.NewReader(conn)
+	for {
+		args := resp.ParseArg(reader)
+		if len(args) == 0 {
+			return
 		}
-
-		i += n
+		if command.Exec(args, 0, conn, r) == 0 {
+			log.Println("Failed to parse command")
+			return
+		}
 	}
 }
 
@@ -48,14 +43,14 @@ func main() {
 		fmt.Println("Failed to bind to port 6379")
 		os.Exit(1)
 	}
-	
+
 	var r = redis.New()
 
 	for {
 		conn, err := l.Accept()
 		if err != nil {
 			if errors.Is(err, net.ErrClosed) {
-				os.Exit(1)	
+				os.Exit(1)
 			}
 
 			fmt.Println("Error accepting connection: ", err.Error())
