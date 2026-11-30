@@ -3,6 +3,7 @@ package resp
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"net"
 	"strconv"
 	"strings"
@@ -10,21 +11,21 @@ import (
 
 func parseArrayLen(r *bufio.Reader) (int, bool) {
 	s, err := r.ReadString('\n')
-
-	if err != nil {
+	if err != nil || len(s) == 0 {
+		return 0, false
 	}
-
-	prefix, rest := s[0], s[1:]
-
-	if prefix != '*' {
+	if !strings.HasSuffix(s, "\r\n") {
+		return 0, false
+	}
+	s = strings.TrimSuffix(s, "\r\n")
+	if len(s) < 2 || s[0] != '*' {
 		return 0, false
 	}
 
-	l, err := strconv.Atoi(rest)
-
-	if err != nil {
+	l, err := strconv.Atoi(s[1:])
+	if err != nil || l < 0 {
+		return 0, false
 	}
-	
 	return l, true
 }
 
@@ -41,35 +42,42 @@ func ParseArg(conn net.Conn) []string {
 
 	for range n {
 		s, err := r.ReadString('\n')
-
-		if err != nil {
+		if err != nil || len(s) == 0 {
 			return args
 		}
+		if !strings.HasSuffix(s, "\r\n") {
+			return args
+		}
+		s = strings.TrimSuffix(s, "\r\n")
+		if len(s) < 2 {
+			return args
+		}
+		prefix, rest := s[0], s[1:]
 
-		prefix, rest := s[0], s[1:len(s)-1]
-
-		switch(prefix) {
+		switch prefix {
 		case '$':
 			l, err := strconv.Atoi(rest)
-			if err != nil {
+			if err != nil || l < 0 {
 				return args
 			}
 
-			s, err = r.ReadString('\n')
-
-			if err != nil {
+			payload := make([]byte, l)
+			if _, err := io.ReadFull(r, payload); err != nil {
 				return args
 			}
-
-			args = append(args, s[:l])
+			ending := make([]byte, 2)
+			if _, err := io.ReadFull(r, ending); err != nil || string(ending) != "\r\n" {
+				return args
+			}
+			args = append(args, string(payload))
 
 		default:
+			return args
 		}
 
 	}
 	return args
 }
-
 
 // Parse reads one command. A zero byte count with no error means the command
 // is incomplete.
@@ -127,7 +135,6 @@ func parseLength(s string) (int, int, error) {
 	}
 	return length, end + 2, nil
 }
-
 
 func BulkStr(s string) string {
 	return fmt.Sprintf("$%d\r\n%s\r\n", len(s), s)

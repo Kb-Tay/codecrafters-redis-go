@@ -8,11 +8,6 @@ import (
 	"github.com/codecrafters-io/redis-starter-go/app/internal/resp"
 )
 
-type Command struct {
-	prevCommand string	
-	prevKey string 
-}
-
 func write(conn net.Conn, s string) {
 	if _, err := conn.Write([]byte(s + "\r\n")); err != nil {
 		return
@@ -23,45 +18,43 @@ func writeSuccess(conn net.Conn) {
 	write(conn, "+OK")
 }
 
-func (c Command) Exec(args []string, i int, conn net.Conn, r redis.Redis) int {
+func Exec(args []string, i int, conn net.Conn, r redis.Redis) int {
 	command := args[i]
 
 	switch(command) {
 	case "PING":
 		write(conn, "+PONG")
-		return 2
+		return 1
 
 	case "ECHO":
 		write(conn, resp.BulkStr(args[i+1]))
 		return 2
 
 	case "SET":
-		r.Set(args[i+1], args[i+2])
-		return 2
+		offset := 1
+		k, v := args[i+1], args[i+2]
+		r.Set(k, v)
 
-	case "EX":
-		if c.prevCommand == "SET" && len(c.prevKey) != 0 {
-			ttl, err := time.ParseDuration(args[i+2] + "s")
+		offset += 2
+		if len(args) > 3 && (args[i+3] == "EX" || args[i+3] == "PX") {
+			
+			var unit string
+			if args[i+3] == "EX" {
+				unit = "s"	
+			} else {
+				unit = "ms"
+			}
+
+			ttl, err := time.ParseDuration(args[i+4] + unit)
 			if err != nil {
 				return 0
 			}
-
-			r.SetTtl(c.prevKey, ttl)
-			writeSuccess(conn)
-			return 3
+			r.SetTtl(k, ttl)
+			offset += 2
 		}
 
-	case "PX":
-		if c.prevCommand == "SET" && len(c.prevKey) != 0 {
-			ttl, err := time.ParseDuration(args[i+2] + "ms")
-			if err != nil {
-				return 0
-			}
-
-			r.SetTtl(c.prevKey, ttl)
-			writeSuccess(conn)
-			return 3
-		}
+		writeSuccess(conn)
+		return offset
 
 	case "GET":
 		v, ok := r.Get(args[i+1])
@@ -70,15 +63,10 @@ func (c Command) Exec(args []string, i int, conn net.Conn, r redis.Redis) int {
 		} else {
 			write(conn, "$-1")
 		}
+		return 2
 	default:
 	}
 	return 0
 }
 
-func New() Command {
-	return Command {
-		prevKey: "",
-		prevCommand: "",
-	}
-}
 

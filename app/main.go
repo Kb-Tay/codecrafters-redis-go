@@ -6,7 +6,6 @@ import (
 	"log"
 	"net"
 	"os"
-	"time"
 
 	"github.com/codecrafters-io/redis-starter-go/app/internal/command"
 	"github.com/codecrafters-io/redis-starter-go/app/internal/redis"
@@ -21,15 +20,20 @@ func handle(conn net.Conn, r redis.Redis) {
 	defer log.Printf("Client disconnected: %s", addr)
 	
 	args := resp.ParseArg(conn)
+	fmt.Println(args)
 
 	if len(args) <= 0 {
 		return
 	}
 
 	i := 0
-	c := command.New()
 	for i < len(args) {
-		n := c.Exec(args, i, conn, r)
+		n := command.Exec(args, i, conn, r)
+		if n == 0 {
+			log.Println("Failed to parse command")
+			break
+		}
+
 		i += n
 	}
 }
