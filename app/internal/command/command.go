@@ -61,7 +61,7 @@ func Exec(args []string, i int, conn net.Conn, r redis.Redis) int {
 		if ok {
 			write(conn, resp.BulkStr(v))
 		} else {
-			write(conn, "$-1")
+			write(conn, resp.BulkStr("$-1"))
 		}
 		return 2
 	default:
