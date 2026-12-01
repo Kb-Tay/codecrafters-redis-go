@@ -160,8 +160,8 @@ func Exec(args []string, i int, conn net.Conn, r *redis.Redis) int {
 		}
 
 		n := 1
-		if len(args)-i < 3 {
-			l, err := strconv.Atoi(args[i+1])
+		if len(args)-i >= 3 {
+			l, err := strconv.Atoi(args[i+2])
 			if err != nil {
 				log.Println(errInvalidInteger)
 				return 0
