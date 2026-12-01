@@ -153,6 +153,14 @@ func Exec(args []string, i int, conn net.Conn, r *redis.Redis) int {
 
 		return 2	
 
+	case "LPOP":
+		if len(args)-i < 2 {
+			log.Println(invalidCommand(command))
+			return 0
+		}
+		
+		ele := r.PopLeft(args[i+1])
+		write(conn, resp.BulkStr(ele))
 
 		default:
 	}
