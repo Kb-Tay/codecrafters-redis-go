@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"net"
 	"strconv"
 	"time"
@@ -15,6 +16,8 @@ import (
 var (
 	errInvalidInteger = errors.New("ERR value is not an integer or out of range")
 	errLPushArity     = errors.New("ERR wrong number of arguments for 'lpush' command")
+	errBLPopArity     = errors.New("ERR wrong number of arguments for 'blpop' command")
+	errInvalidTimeout = errors.New("ERR timeout is not a valid non-negative number")
 )
 
 func write(conn net.Conn, s string) {
@@ -90,22 +93,13 @@ func Exec(args []string, i int, conn net.Conn, r *redis.Redis) int {
 			return 0
 		}
 
-		k, items := args[i+1], args[i+2:]
-
-		for i, item := range items {
-			length, err := r.PushToList(k, item)
-
-			if err != nil {
-				write(conn, resp.Error(err))
-				return 0
-			}
-
-			if i == len(items)-1 {
-				write(conn, resp.Integer(length))
-			}
+		length, err := r.PushToList(args[i+1], args[i+2:]...)
+		if err != nil {
+			write(conn, resp.Error(err))
+		} else {
+			write(conn, resp.Integer(length))
 		}
-
-		return 2 + len(items)
+		return len(args) - i
 
 	case "LPUSH":
 		count := len(args) - i
@@ -152,6 +146,38 @@ func Exec(args []string, i int, conn net.Conn, r *redis.Redis) int {
 		write(conn, resp.Integer(r.GetListLength(args[i+1])))
 
 		return 2	
+
+
+	case "BLPOP":
+		count := len(args) - i
+		if count != 3 {
+			write(conn, resp.Error(errBLPopArity))
+			return count
+		}
+
+		seconds, err := strconv.ParseFloat(args[i+2], 64)
+		nanoseconds := seconds * float64(time.Second)
+		if err != nil || math.IsNaN(seconds) || seconds < 0 || nanoseconds >= float64(math.MaxInt64) {
+			write(conn, resp.Error(errInvalidTimeout))
+			return count
+		}
+		timeout := time.Duration(nanoseconds)
+		if seconds > 0 && timeout == 0 {
+			timeout = time.Nanosecond
+		}
+
+		key := args[i+1]
+		entry, popped, err := r.BlockingPopLeft(key, timeout)
+		switch {
+		case err != nil:
+			write(conn, resp.Error(err))
+		case popped:
+			write(conn, resp.List([]redis.Entry{*redis.StringEntry(key), entry}))
+		default:
+			write(conn, "*-1\r\n")
+		}
+
+		return count
 
 	case "LPOP":
 		if len(args)-i < 2 {

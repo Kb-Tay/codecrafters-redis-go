@@ -13,4 +13,4 @@ export LC_ALL=C
     for arg in "$@"; do
         printf '$%d\r\n%s\r\n' "${#arg}" "$arg"
     done
-} | nc -w 1 "${REDIS_HOST:-127.0.0.1}" "${REDIS_PORT:-6379}"
+} | nc -w 100 "${REDIS_HOST:-127.0.0.1}" "${REDIS_PORT:-6379}"

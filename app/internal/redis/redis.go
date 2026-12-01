@@ -37,12 +37,16 @@ func SingleListEntry(e Entry) *Entry {
 }
 
 type Redis struct {
-	mu    sync.RWMutex
-	store map[string]*Entry
+	mu        sync.RWMutex
+	store     map[string]*Entry
+	blockReqs map[string][]chan Entry
 }
 
 func New() *Redis {
-	return &Redis{store: make(map[string]*Entry)}
+	return &Redis{
+		store:     make(map[string]*Entry),
+		blockReqs: make(map[string][]chan Entry),
+	}
 }
 
 func (r *Redis) Set(key, value string, ttl time.Duration) {
@@ -76,22 +80,21 @@ func (r *Redis) Get(key string) (string, bool, error) {
 	return entry.String, true, nil
 }
 
-func (r *Redis) PushToList(key, value string) (int, error) {
+func (r *Redis) PushToList(key string, values ...string) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	element := *StringEntry(value)
 	entry, ok := r.store[key]
 	if !ok {
-		r.store[key] = SingleListEntry(element)
-		return 1, nil
-	}
-	if entry.T != ListType {
+		entry = ListEntry(nil)
+	} else if entry.T != ListType {
 		return 0, ErrWrongType
 	}
 
-	entry.List = append(entry.List, element)
-	return len(entry.List), nil
+	for _, value := range values {
+		entry.List = append(entry.List, *StringEntry(value))
+	}
+	return r.finishListPush(key, entry), nil
 }
 
 func (r *Redis) PrependToList(key string, values []string) (int, error) {
@@ -113,8 +116,35 @@ func (r *Redis) PrependToList(key string, values []string) (int, error) {
 		entries = append(entries, *StringEntry(value))
 	}
 	entry.List = append(entries, entry.List...)
+	return r.finishListPush(key, entry), nil
+}
+
+// finishListPush stores the list and serves waiting clients while r.mu is held.
+func (r *Redis) finishListPush(key string, entry *Entry) int {
+	length := len(entry.List)
+	if length == 0 {
+		return 0
+	}
 	r.store[key] = entry
-	return len(entry.List), nil
+
+	queue := r.blockReqs[key]
+	for len(queue) > 0 && len(entry.List) > 0 {
+		waiter := queue[0]
+		queue[0] = nil
+		queue = queue[1:]
+		waiter <- r.popLeft(key, entry)
+	}
+	r.setBlockedRequests(key, queue)
+	return length
+}
+
+// setBlockedRequests updates the queue while r.mu is held.
+func (r *Redis) setBlockedRequests(key string, queue []chan Entry) {
+	if len(queue) == 0 {
+		delete(r.blockReqs, key)
+		return
+	}
+	r.blockReqs[key] = queue
 }
 
 func (r *Redis) GetElements(key string, start, end int) ([]Entry, error) {
@@ -162,10 +192,10 @@ func (r *Redis) GetListLength(key string) int {
 }
 
 // Returns Entry and true if it removes an element
-func (r* Redis) PopLeft(key string) (Entry, bool) {
+func (r *Redis) PopLeft(key string) (Entry, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	
+
 	entry, ok := r.store[key]
 
 	if !ok {
@@ -176,10 +206,61 @@ func (r* Redis) PopLeft(key string) (Entry, bool) {
 		log.Println(ErrWrongType)
 		return Entry{}, false
 	}
+	if len(entry.List) == 0 {
+		return Entry{}, false
+	}
 
-	ele := entry.List[0]
-	entry.List = entry.List[1:]
-	
-	return ele, true
+	return r.popLeft(key, entry), true
 }
 
+// popLeft removes the first item from a nonempty list while r.mu is held.
+func (r *Redis) popLeft(key string, entry *Entry) Entry {
+	item := entry.List[0]
+	entry.List[0] = Entry{}
+	entry.List = entry.List[1:]
+	if len(entry.List) == 0 {
+		delete(r.store, key)
+	}
+	return item
+}
+
+func (r *Redis) BlockingPopLeft(key string, timeout time.Duration) (Entry, bool, error) {
+	r.mu.Lock()
+	entry, ok := r.store[key]
+	if ok && entry.T != ListType {
+		r.mu.Unlock()
+		return Entry{}, false, ErrWrongType
+	}
+	if ok && len(entry.List) > 0 {
+		item := r.popLeft(key, entry)
+		r.mu.Unlock()
+		return item, true, nil
+	}
+
+	waiter := make(chan Entry, 1)
+	r.blockReqs[key] = append(r.blockReqs[key], waiter)
+	r.mu.Unlock()
+
+	if timeout == 0 {
+		return <-waiter, true, nil
+	}
+
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case item := <-waiter:
+		return item, true, nil
+	case <-timer.C:
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	queue := r.blockReqs[key]
+	index := slices.Index(queue, waiter)
+	if index < 0 {
+		// A push already claimed this waiter and sent its item.
+		return <-waiter, true, nil
+	}
+	r.setBlockedRequests(key, slices.Delete(queue, index, index+1))
+	return Entry{}, false, nil
+}
