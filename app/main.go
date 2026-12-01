@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"os"
@@ -23,12 +24,12 @@ func handle(conn net.Conn, r *redis.Redis) {
 	reader := bufio.NewReader(conn)
 	for {
 		args := resp.ParseArg(reader)
-		if len(args) == 0 {
+		if args == nil {
 			return
 		}
 		fmt.Println(args)
-		if command.Exec(args, 0, conn, r) == 0 {
-			log.Println("Failed to parse command")
+		reply := command.Exec(r, args)
+		if _, err := io.WriteString(conn, reply); err != nil {
 			return
 		}
 	}

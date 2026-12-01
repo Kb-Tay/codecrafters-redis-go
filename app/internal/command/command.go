@@ -3,10 +3,9 @@ package command
 import (
 	"errors"
 	"fmt"
-	"log"
 	"math"
-	"net"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/codecrafters-io/redis-starter-go/app/internal/redis"
@@ -14,217 +13,183 @@ import (
 )
 
 var (
+	errEmptyCommand   = errors.New("ERR empty command")
 	errInvalidInteger = errors.New("ERR value is not an integer or out of range")
-	errLPushArity     = errors.New("ERR wrong number of arguments for 'lpush' command")
-	errBLPopArity     = errors.New("ERR wrong number of arguments for 'blpop' command")
 	errInvalidTimeout = errors.New("ERR timeout is not a valid non-negative number")
+	errInvalidExpiry  = errors.New("ERR invalid expire time in 'set' command")
+	errSyntax         = errors.New("ERR syntax error")
 )
 
-func write(conn net.Conn, s string) {
-	if _, err := conn.Write([]byte(s)); err != nil {
-		return
+func wrongArity(name string) string {
+	return resp.Error(fmt.Errorf("ERR wrong number of arguments for '%s' command", strings.ToLower(name)))
+}
+
+func Exec(r *redis.Redis, args []string) string {
+	if len(args) == 0 {
+		return resp.Error(errEmptyCommand)
 	}
-}
+	name := args[0]
 
-func writeSuccess(conn net.Conn) {
-	write(conn, "+OK\r\n")
-}
-
-func invalidCommand(name string) error {
-	return fmt.Errorf("Invalid %s command", name)
-}
-
-func Exec(args []string, i int, conn net.Conn, r *redis.Redis) int {
-	command := args[i]
-
-	switch command {
+	switch name {
 	case "PING":
-		write(conn, "+PONG\r\n")
-		return 1
+		if len(args) > 2 {
+			return wrongArity(name)
+		}
+		return "+PONG\r\n"
 
 	case "ECHO":
-		write(conn, resp.BulkStr(args[i+1]))
-		return 2
+		if len(args) != 2 {
+			return wrongArity(name)
+		}
+		return resp.BulkStr(args[1])
 
 	case "SET":
-		offset := 1
-		k, v := args[i+1], args[i+2]
-		offset += 2
-		var ttl time.Duration
-		if i+3 < len(args) && (args[i+3] == "EX" || args[i+3] == "PX") {
-			if i+4 >= len(args) {
-				return 0
-			}
-
-			var unit string
-			if args[i+3] == "EX" {
-				unit = "s"
-			} else {
-				unit = "ms"
-			}
-
-			var err error
-			ttl, err = time.ParseDuration(args[i+4] + unit)
-			if err != nil || ttl <= 0 {
-				return 0
-			}
-			offset += 2
-		}
-
-		r.Set(k, v, ttl)
-		writeSuccess(conn)
-		return offset
+		return execSet(r, args)
 
 	case "GET":
-		v, ok, err := r.Get(args[i+1])
-		switch {
-		case err != nil:
-			write(conn, resp.Error(err))
-		case ok:
-			write(conn, resp.BulkStr(v))
-		default:
-			write(conn, "$-1\r\n")
+		if len(args) != 2 {
+			return wrongArity(name)
 		}
-		return 2
-
-	case "RPUSH":
-		if len(args)-i < 3 {
-			log.Println(invalidCommand(command))
-			return 0
-		}
-
-		length, err := r.PushToList(args[i+1], args[i+2:]...)
+		value, found, err := r.Get(args[1])
 		if err != nil {
-			write(conn, resp.Error(err))
+			return resp.Error(err)
+		}
+		if !found {
+			return resp.NullStr()
+		}
+		return resp.BulkStr(value)
+
+	case "RPUSH", "LPUSH":
+		if len(args) < 3 {
+			return wrongArity(name)
+		}
+		var length int
+		var err error
+		if name == "RPUSH" {
+			length, err = r.PushToList(args[1], args[2:]...)
 		} else {
-			write(conn, resp.Integer(length))
+			length, err = r.PrependToList(args[1], args[2:])
 		}
-		return len(args) - i
-
-	case "LPUSH":
-		count := len(args) - i
-		if count < 3 {
-			write(conn, resp.Error(errLPushArity))
-			return count
-		}
-
-		length, err := r.PrependToList(args[i+1], args[i+2:])
 		if err != nil {
-			write(conn, resp.Error(err))
-		} else {
-			write(conn, resp.Integer(length))
+			return resp.Error(err)
 		}
-		return count
+		return resp.Integer(length)
 
 	case "LRANGE":
-		if len(args)-i < 4 {
-			log.Println(invalidCommand(command))
-			return 0
+		if len(args) != 4 {
+			return wrongArity(name)
 		}
-		start, startErr := strconv.Atoi(args[i+2])
-		end, endErr := strconv.Atoi(args[i+3])
+		start, startErr := strconv.Atoi(args[2])
+		end, endErr := strconv.Atoi(args[3])
 		if startErr != nil || endErr != nil {
-			write(conn, resp.Error(errInvalidInteger))
-			return 4
+			return resp.Error(errInvalidInteger)
 		}
-
-		items, err := r.GetElements(args[i+1], start, end)
+		items, err := r.GetElements(args[1], start, end)
 		if err != nil {
-			write(conn, resp.Error(err))
-		} else {
-			write(conn, resp.List(items))
+			return resp.Error(err)
 		}
-		return 4
+		return resp.List(items)
 
-
-		case "LLEN":
-			if len(args)-i < 2 {
-				log.Println(invalidCommand(command))
-			return 0
+	case "LLEN":
+		if len(args) != 2 {
+			return wrongArity(name)
 		}
-			
-		write(conn, resp.Integer(r.GetListLength(args[i+1])))
-
-		return 2	
-
+		return resp.Integer(r.GetListLength(args[1]))
 
 	case "BLPOP":
-		count := len(args) - i
-		if count != 3 {
-			write(conn, resp.Error(errBLPopArity))
-			return count
-		}
-
-		seconds, err := strconv.ParseFloat(args[i+2], 64)
-		nanoseconds := seconds * float64(time.Second)
-		if err != nil || math.IsNaN(seconds) || seconds < 0 || nanoseconds >= float64(math.MaxInt64) {
-			write(conn, resp.Error(errInvalidTimeout))
-			return count
-		}
-		timeout := time.Duration(nanoseconds)
-		if seconds > 0 && timeout == 0 {
-			timeout = time.Nanosecond
-		}
-
-		key := args[i+1]
-		entry, popped, err := r.BlockingPopLeft(key, timeout)
-		switch {
-		case err != nil:
-			write(conn, resp.Error(err))
-		case popped:
-			write(conn, resp.List([]redis.Entry{*redis.StringEntry(key), entry}))
-		default:
-			write(conn, "*-1\r\n")
-		}
-
-		return count
+		return execBLPop(r, args)
 
 	case "LPOP":
-		if len(args)-i < 2 {
-			log.Println(invalidCommand(command))
-			return 0
-		}
+		return execLPop(r, args)
 
-		n := 1
-		if len(args)-i >= 3 {
-			l, err := strconv.Atoi(args[i+2])
-			if err != nil {
-				log.Println(errInvalidInteger)
-				return 0
-			}
-
-			n = l
-		}
-	
-		popItems := make([]redis.Entry, 0)
-		for range n {
-			ele, isRemoved := r.PopLeft(args[i+1])
-			if !isRemoved {
-				break	
-			}
-
-			popItems = append(popItems, ele)	
-		}
-
-		if len(popItems) > 1 {
-			write(conn, resp.List(popItems))
-		} 
-
-		if len(popItems) == 1 {
-			write(conn, resp.BulkStr(popItems[0].String))
-		}
-
-		if len(popItems) == 0 {
-			write(conn, resp.NullStr())
-		}
-
-		if n > 1 {
-			return 3
-		}
-
-		return 2
-
-		default:
+	default:
+		return resp.Error(fmt.Errorf("ERR unknown command %q", name))
 	}
-	return 0
+}
+
+func execSet(r *redis.Redis, args []string) string {
+	if len(args) != 3 && len(args) != 5 {
+		return wrongArity(args[0])
+	}
+
+	var ttl time.Duration
+	if len(args) == 5 {
+		var unit string
+		switch args[3] {
+		case "EX":
+			unit = "s"
+		case "PX":
+			unit = "ms"
+		default:
+			return resp.Error(errSyntax)
+		}
+
+		var err error
+		ttl, err = time.ParseDuration(args[4] + unit)
+		if err != nil || ttl <= 0 {
+			return resp.Error(errInvalidExpiry)
+		}
+	}
+
+	r.Set(args[1], args[2], ttl)
+	return "+OK\r\n"
+}
+
+func execBLPop(r *redis.Redis, args []string) string {
+	if len(args) != 3 {
+		return wrongArity(args[0])
+	}
+
+	seconds, err := strconv.ParseFloat(args[2], 64)
+	nanoseconds := seconds * float64(time.Second)
+	if err != nil || math.IsNaN(seconds) || seconds < 0 || nanoseconds >= float64(math.MaxInt64) {
+		return resp.Error(errInvalidTimeout)
+	}
+	timeout := time.Duration(nanoseconds)
+	if seconds > 0 && timeout == 0 {
+		timeout = time.Nanosecond
+	}
+
+	key := args[1]
+	item, popped, err := r.BlockingPopLeft(key, timeout)
+	if err != nil {
+		return resp.Error(err)
+	}
+	if !popped {
+		return "*-1\r\n"
+	}
+	return resp.List([]redis.Entry{*redis.StringEntry(key), item})
+}
+
+func execLPop(r *redis.Redis, args []string) string {
+	if len(args) < 2 || len(args) > 3 {
+		return wrongArity(args[0])
+	}
+
+	count := 1
+	if len(args) == 3 {
+		var err error
+		count, err = strconv.Atoi(args[2])
+		if err != nil {
+			return resp.Error(errInvalidInteger)
+		}
+	}
+
+	var items []redis.Entry
+	for range count {
+		item, popped := r.PopLeft(args[1])
+		if !popped {
+			break
+		}
+		items = append(items, item)
+	}
+
+	switch len(items) {
+	case 0:
+		return resp.NullStr()
+	case 1:
+		return resp.BulkStr(items[0].String)
+	default:
+		return resp.List(items)
+	}
 }
