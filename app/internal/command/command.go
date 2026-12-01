@@ -161,6 +161,7 @@ func Exec(args []string, i int, conn net.Conn, r *redis.Redis) int {
 		
 		ele := r.PopLeft(args[i+1])
 		write(conn, resp.BulkStr(ele))
+	return 2
 
 		default:
 	}
