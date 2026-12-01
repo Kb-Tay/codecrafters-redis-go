@@ -151,7 +151,7 @@ func (r *Redis) GetListLength(key string) int {
 	entry, ok := r.store[key]
 
 	if !ok {
-		return len(entry.List)
+		return 0
 	}
 
 	if entry.T != ListType {
