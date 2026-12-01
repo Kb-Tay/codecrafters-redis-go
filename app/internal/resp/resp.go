@@ -89,6 +89,10 @@ func Error(err error) string {
 	return "-" + err.Error() + "\r\n"
 }
 
+func NullStr() string {
+	return "$-1\r\n"
+}
+
 func List(items []redis.Entry) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "*%d\r\n", len(items))

@@ -180,7 +180,17 @@ func Exec(args []string, i int, conn net.Conn, r *redis.Redis) int {
 			popItems = append(popItems, ele)	
 		}
 
-		write(conn, resp.List(popItems))
+		if len(popItems) > 1 {
+			write(conn, resp.List(popItems))
+		} 
+
+		if len(popItems) == 1 {
+			write(conn, resp.BulkStr(popItems[0].String))
+		}
+
+		if len(popItems) == 0 {
+			write(conn, resp.NullStr())
+		}
 
 		if n > 1 {
 			return 3
