@@ -158,10 +158,28 @@ func Exec(args []string, i int, conn net.Conn, r *redis.Redis) int {
 			log.Println(invalidCommand(command))
 			return 0
 		}
-		
-		ele := r.PopLeft(args[i+1])
-		write(conn, resp.BulkStr(ele))
-	return 2
+
+		n := 1
+		if len(args)-i < 3 {
+			l, err := strconv.Atoi(args[i+1])
+			if err != nil {
+				log.Println(errInvalidInteger)
+				return 0
+			}
+
+			n = l
+		}
+
+		for range n {
+			ele := r.PopLeft(args[i+1])
+			write(conn, resp.BulkStr(ele))
+		}
+
+		if n > 1 {
+			return 3
+		}
+
+		return 2
 
 		default:
 	}
