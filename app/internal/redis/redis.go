@@ -161,24 +161,25 @@ func (r *Redis) GetListLength(key string) int {
 	return len(entry.List)
 }
 
-func (r* Redis) PopLeft(key string) string {
+// Returns Entry and true if it removes an element
+func (r* Redis) PopLeft(key string) (Entry, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	
 	entry, ok := r.store[key]
 
 	if !ok {
-		return ""
+		return Entry{}, false
 	}
 
 	if entry.T != ListType {
 		log.Println(ErrWrongType)
-		return "" 
+		return Entry{}, false
 	}
 
 	ele := entry.List[0]
 	entry.List = entry.List[1:]
 	
-	return ele.String
+	return ele, true
 }
 

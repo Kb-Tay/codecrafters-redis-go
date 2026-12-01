@@ -6,6 +6,7 @@ import (
 	"log"
 	"net"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/codecrafters-io/redis-starter-go/app/internal/redis"
@@ -169,11 +170,18 @@ func Exec(args []string, i int, conn net.Conn, r *redis.Redis) int {
 
 			n = l
 		}
-
+	
+		popItems := make([]redis.Entry, 0)
 		for range n {
-			ele := r.PopLeft(args[i+1])
-			write(conn, resp.BulkStr(ele))
+			ele, isRemoved := r.PopLeft(args[i+1])
+			if !isRemoved {
+				break	
+			}
+
+			popItems = append(popItems, ele)	
 		}
+
+		write(conn, resp.List(popItems))
 
 		if n > 1 {
 			return 3
