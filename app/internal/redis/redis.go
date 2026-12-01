@@ -2,6 +2,7 @@ package redis
 
 import (
 	"errors"
+	"log"
 	"slices"
 	"sync"
 	"time"
@@ -15,6 +16,7 @@ const (
 )
 
 var ErrWrongType = errors.New("WRONGTYPE Operation against a key holding the wrong kind of value")
+var ErrKeyNotFound = errors.New("Invalid Key")
 
 type Entry struct {
 	T      EntryType
@@ -141,3 +143,21 @@ func (r *Redis) GetElements(key string, start, end int) ([]Entry, error) {
 
 	return slices.Clone(entry.List[start : end+1]), nil
 }
+
+func (r *Redis) GetListLength(key string) int {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	
+	entry, ok := r.store[key]
+
+	if !ok {
+		log.Println(ErrKeyNotFound)
+	}
+
+	if entry.T != ListType {
+		log.Println(ErrWrongType)
+	}
+
+	return len(entry.List)
+}
+

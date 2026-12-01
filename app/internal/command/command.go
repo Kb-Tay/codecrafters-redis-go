@@ -142,7 +142,19 @@ func Exec(args []string, i int, conn net.Conn, r *redis.Redis) int {
 		}
 		return 4
 
-	default:
+
+		case "LLEN":
+			if len(args)-i < 2 {
+				log.Println(invalidCommand(command))
+			return 0
+		}
+			
+		write(conn, resp.Integer(r.GetListLength(args[i+1])))
+
+		return 2	
+
+
+		default:
 	}
 	return 0
 }
