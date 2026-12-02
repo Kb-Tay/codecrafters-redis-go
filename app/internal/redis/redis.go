@@ -132,7 +132,7 @@ func (r *Redis) finishListPush(key string, entry *Entry) int {
 		waiter := queue[0]
 		queue[0] = nil
 		queue = queue[1:]
-		waiter <- r.popLeft(key, entry)
+		waiter <- r.removeListHead(key, entry)
 	}
 	r.setBlockedRequests(key, queue)
 	return length
@@ -191,30 +191,34 @@ func (r *Redis) GetListLength(key string) int {
 	return len(entry.List)
 }
 
-// Returns Entry and true if it removes an element
+// PopLeft returns immediately with the first item, if one exists.
 func (r *Redis) PopLeft(key string) (Entry, bool) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	entry, ok := r.store[key]
-
-	if !ok {
-		return Entry{}, false
+	item, popped, err := r.popLeftLocked(key)
+	r.mu.Unlock()
+	if err != nil {
+		log.Println(err)
 	}
-
-	if entry.T != ListType {
-		log.Println(ErrWrongType)
-		return Entry{}, false
-	}
-	if len(entry.List) == 0 {
-		return Entry{}, false
-	}
-
-	return r.popLeft(key, entry), true
+	return item, popped
 }
 
-// popLeft removes the first item from a nonempty list while r.mu is held.
-func (r *Redis) popLeft(key string, entry *Entry) Entry {
+// popLeftLocked checks the key and pops an item. The caller must hold r.mu.
+func (r *Redis) popLeftLocked(key string) (Entry, bool, error) {
+	entry, ok := r.store[key]
+	if !ok {
+		return Entry{}, false, nil
+	}
+	if entry.T != ListType {
+		return Entry{}, false, ErrWrongType
+	}
+	if len(entry.List) == 0 {
+		return Entry{}, false, nil
+	}
+	return r.removeListHead(key, entry), true, nil
+}
+
+// removeListHead removes the first item from a nonempty list while r.mu is held.
+func (r *Redis) removeListHead(key string, entry *Entry) Entry {
 	item := entry.List[0]
 	entry.List[0] = Entry{}
 	entry.List = entry.List[1:]
@@ -226,15 +230,10 @@ func (r *Redis) popLeft(key string, entry *Entry) Entry {
 
 func (r *Redis) BlockingPopLeft(key string, timeout time.Duration) (Entry, bool, error) {
 	r.mu.Lock()
-	entry, ok := r.store[key]
-	if ok && entry.T != ListType {
+	item, popped, err := r.popLeftLocked(key)
+	if popped || err != nil {
 		r.mu.Unlock()
-		return Entry{}, false, ErrWrongType
-	}
-	if ok && len(entry.List) > 0 {
-		item := r.popLeft(key, entry)
-		r.mu.Unlock()
-		return item, true, nil
+		return item, popped, err
 	}
 
 	waiter := make(chan Entry, 1)

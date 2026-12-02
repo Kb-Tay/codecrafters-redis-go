@@ -39,6 +39,10 @@ func TestHandleRepliesToCommandsOnSameConnection(t *testing.T) {
 		{[]string{"RPUSH", "key", "item"}, "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n"},
 		{[]string{"RPUSH", "jobs", "item"}, ":1\r\n"},
 		{[]string{"BLPOP", "jobs", "0"}, "*2\r\n$4\r\njobs\r\n$4\r\nitem\r\n"},
+		{[]string{"LPOP", "jobs"}, "$-1\r\n"},
+		{[]string{"BLPOP", "jobs", "0.001"}, "*-1\r\n"},
+		{[]string{"RPUSH", "jobs", "next"}, ":1\r\n"},
+		{[]string{"LPOP", "jobs"}, "$4\r\nnext\r\n"},
 		{[]string{"PING"}, "+PONG\r\n"},
 	}
 
