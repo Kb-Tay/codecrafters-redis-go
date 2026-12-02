@@ -8,11 +8,12 @@ import (
 	"time"
 )
 
-type EntryType int
+type EntryType string 
 
 const (
-	StringType EntryType = iota
-	ListType
+	StringType EntryType = "string" 
+	ListType EntryType = "list"
+	NoneType EntryType = "none"
 )
 
 var ErrWrongType = errors.New("WRONGTYPE Operation against a key holding the wrong kind of value")
@@ -263,3 +264,16 @@ func (r *Redis) BlockingPopLeft(key string, timeout time.Duration) (Entry, bool,
 	r.setBlockedRequests(key, slices.Delete(queue, index, index+1))
 	return Entry{}, false, nil
 }
+
+func (r *Redis) GetType(key string) EntryType{
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	entry, ok := r.store[key]
+
+	if !ok {
+		return NoneType
+	}
+
+	return entry.T
+}
+

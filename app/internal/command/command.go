@@ -102,6 +102,9 @@ func Exec(r *redis.Redis, args []string) string {
 	case "LPOP":
 		return execLPop(r, args)
 
+	case "TYPE":
+		return resp.BulkStr(string(r.GetType(args[1])))
+
 	default:
 		return resp.Error(fmt.Errorf("ERR unknown command %q", name))
 	}
