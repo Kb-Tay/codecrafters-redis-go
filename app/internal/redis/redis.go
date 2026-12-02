@@ -13,6 +13,7 @@ type EntryType string
 const (
 	StringType EntryType = "string" 
 	ListType EntryType = "list"
+	StreamType EntryType = "stream"
 	NoneType EntryType = "none"
 )
 
@@ -31,6 +32,10 @@ func StringEntry(s string) *Entry {
 
 func ListEntry(l []Entry) *Entry {
 	return &Entry{T: ListType, List: l}
+}
+
+func StreamEntry() *Entry {
+	return &Entry{T: StreamType}
 }
 
 func SingleListEntry(e Entry) *Entry {
