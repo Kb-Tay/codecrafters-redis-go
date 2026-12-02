@@ -24,6 +24,7 @@ type Entry struct {
 	T      EntryType
 	String string
 	List   []Entry
+	Stream StreamT		
 }
 
 func StringEntry(s string) *Entry {
@@ -32,10 +33,6 @@ func StringEntry(s string) *Entry {
 
 func ListEntry(l []Entry) *Entry {
 	return &Entry{T: ListType, List: l}
-}
-
-func StreamEntry() *Entry {
-	return &Entry{T: StreamType}
 }
 
 func SingleListEntry(e Entry) *Entry {

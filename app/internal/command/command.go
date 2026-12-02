@@ -106,12 +106,12 @@ func Exec(r *redis.Redis, args []string) string {
 		return resp.SimpleStr(string(r.GetType(args[1])))
 
 	case "XADD":
-		if len(args) < 2 {
+		if len(args) < 3 {
 			return wrongArity(name)
 		}
-		r.CreateStream(args[1])
+		r.CreateStream(args[1], args[2])
 
-		return resp.BulkStr(args[1])
+		return resp.BulkStr(args[2])
 
 	default:
 		return resp.Error(fmt.Errorf("ERR unknown command %q", name))
