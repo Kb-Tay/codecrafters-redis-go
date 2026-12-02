@@ -81,6 +81,10 @@ func BulkStr(s string) string {
 	return fmt.Sprintf("$%d\r\n%s\r\n", len(s), s)
 }
 
+func SimpleStr(s string) string {
+	return fmt.Sprintf("+%s\r\n", s)
+}
+
 func Integer(i int) string {
 	return fmt.Sprintf(":%d\r\n", i)
 }
