@@ -90,7 +90,9 @@ func Integer(i int) string {
 }
 
 func Error(err error) string {
-	return "-" + err.Error() + "\r\n"
+	// RESP simple errors must fit on one line.
+	message := strings.NewReplacer("\r", " ", "\n", " ").Replace(err.Error())
+	return "-" + message + "\r\n"
 }
 
 func NullStr() string {
