@@ -183,30 +183,46 @@ func (r *Redis) QueryStream(args []string) ([]StreamRecord, error) {
 		entry = &Entry{T: StreamType}
 	}
 
-	// Parse timestamps of start and end; sequence numbers are not compared.
-	startPart, _, _ := strings.Cut(args[1], "-")
-	endPart, _, _ := strings.Cut(args[2], "-")
-	start, err := parseStreamNumber(startPart)
+	// Parse timestamps of start and end.
+	startPart, startSeqPart, hasStartSeq := strings.Cut(args[1], "-")
+	endPart, endSeqPart, hasEndSeq := strings.Cut(args[2], "-")
+	startTs, err := parseStreamNumber(startPart)
 	if err != nil {
 		return nil, err
 	}
-	end, err := parseStreamNumber(endPart)
+	endTs, err := parseStreamNumber(endPart)
 	if err != nil {
 		return nil, err
+	}
+
+	// Parse sequence numbers; omitted bounds include the whole millisecond.
+	startSeq, endSeq := uint64(0), uint64(math.MaxUint64)
+	if hasStartSeq {
+		startSeq, err = parseStreamNumber(startSeqPart)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if hasEndSeq {
+		endSeq, err = parseStreamNumber(endSeqPart)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	result := make([]StreamRecord, 0)
 	for _, e := range entry.Stream.entries {
 		// The parsed stream ID already contains the timestamp.
 		timestamp := e.ID.Millis
+		seqNum := e.ID.Seq
 
-		// Entries are ordered, so stop once the timestamp exceeds end.
-		if timestamp > end {
+		// Entries are ordered, so stop once the ID exceeds end.
+		if timestamp > endTs || (timestamp == endTs && seqNum > endSeq) {
 			return result, nil
 		}
 
-		// Include timestamps at or after start.
-		if timestamp >= start {
+		// Include IDs at or after start.
+		if timestamp > startTs || (timestamp == startTs && seqNum >= startSeq) {
 			result = append(result, e)
 		}
 	}

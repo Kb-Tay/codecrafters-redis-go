@@ -156,7 +156,7 @@ func TestConcurrentStreamAppends(t *testing.T) {
 	}
 }
 
-func TestQueryStreamTimestampRange(t *testing.T) {
+func TestQueryStreamRange(t *testing.T) {
 	r := New()
 	for _, id := range []string{"1-0", "2-0", "2-9", "3-0", "4-0"} {
 		if _, err := r.CreateStream([]string{"events", id, "field", "value"}); err != nil {
@@ -168,7 +168,13 @@ func TestQueryStreamTimestampRange(t *testing.T) {
 		want       []StreamID
 	}{
 		{"2", "3", []StreamID{{2, 0}, {2, 9}, {3, 0}}},
-		{"2-9", "2-0", []StreamID{{2, 0}, {2, 9}}},
+		{"2-9", "2-0", nil},
+		{"2-9", "2-9", []StreamID{{2, 9}}},
+		{"2-1", "3-0", []StreamID{{2, 9}, {3, 0}}},
+		{"2-9", "3", []StreamID{{2, 9}, {3, 0}}},
+		{"2", "2-0", []StreamID{{2, 0}}},
+		{"1-99", "3-0", []StreamID{{2, 0}, {2, 9}, {3, 0}}},
+		{"1", "1-99", []StreamID{{1, 0}}},
 		{"0", "0", nil},
 		{"5", "9", nil},
 		{"3", "2", nil},
@@ -195,7 +201,11 @@ func TestQueryStreamTimestampRange(t *testing.T) {
 	if _, err := r.QueryStream([]string{"string", "1", "3"}); !errors.Is(err, ErrWrongType) {
 		t.Fatalf("wrong-type error = %v", err)
 	}
-	for _, args := range [][]string{nil, {"events"}, {"events", "bad", "3"}, {"events", "1", "bad"}} {
+	for _, args := range [][]string{
+		nil, {"events"}, {"events", "bad", "3"}, {"events", "1", "bad"},
+		{"events", "1-", "3"}, {"events", "1", "3-bad"},
+		{"events", "1-2-3", "3"}, {"events", "1", "3-18446744073709551616"},
+	} {
 		if _, err := r.QueryStream(args); err == nil {
 			t.Errorf("expected error for %q", args)
 		}
