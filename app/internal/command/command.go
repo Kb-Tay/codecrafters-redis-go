@@ -109,11 +109,8 @@ func Exec(r *redis.Redis, args []string) string {
 		if len(args) < 5 || len(args)%2 == 0 {
 			return wrongArity(name)
 		}
-		pairs := make([][]string, 0, (len(args)-3)/2)
-		for i := 3; i < len(args); i += 2 {
-			pairs = append(pairs, args[i:i+2])
-		}
-		id, err := r.CreateStream(args[1], args[2], pairs...)
+
+		id, err := r.CreateStream(args[1:])
 		if err != nil {
 			return resp.Error(err)
 		}

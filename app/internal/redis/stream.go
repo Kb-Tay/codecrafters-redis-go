@@ -2,15 +2,30 @@ package redis
 
 import (
 	"errors"
+	"math"
 	"strconv"
 	"strings"
+	"time"
 )
 
+type StreamID struct {
+	Millis uint64
+	Seq    uint64
+}
+
+type FieldValue struct {
+	Field string
+	Value string
+}
+
+type StreamRecord struct {
+	ID     StreamID
+	Fields []FieldValue
+}
+
 type StreamT struct {
-	id            []string
-	pairs         map[string]map[string]string
-	lastTimeStamp uint64
-	lastSeqNum    uint64
+	entries []StreamRecord
+	lastID  StreamID
 }
 
 var (
@@ -18,75 +33,135 @@ var (
 	errStreamIdTooSmall = errors.New("ERR The ID specified in XADD is equal or smaller than the target stream top item")
 	errStreamIdIsZero   = errors.New("ERR The ID specified in XADD must be greater than 0-0")
 	errInvalidPairs     = errors.New("ERR wrong number of arguments for 'xadd' command")
+	errStreamIdOverflow = errors.New("ERR The stream has exhausted the last possible ID, unable to add more items")
 )
 
-func StreamEntry(id string, keyVals [][]string) *Entry {
-	pairs := make(map[string]string, len(keyVals))
-	for _, pair := range keyVals {
-		if len(pair) == 2 {
-			pairs[pair[0]] = pair[1]
-		}
-	}
-	parts := strings.SplitN(id, "-", 2)
-	var timestamp, sequence uint64
-	if len(parts) == 2 {
-		timestamp, _ = strconv.ParseUint(parts[0], 10, 64)
-		sequence, _ = strconv.ParseUint(parts[1], 10, 64)
-	}
-	return &Entry{T: StreamType, Stream: StreamT{
-		id:            []string{id},
-		pairs:         map[string]map[string]string{id: pairs},
-		lastTimeStamp: timestamp,
-		lastSeqNum:    sequence,
-	}}
+func StreamEntry(id StreamID, values []FieldValue) *Entry {
+	entry := &Entry{T: StreamType}
+	addStreamEntry(entry, id, values)
+	return entry
 }
 
-// CreateStream appends an explicit ID and its field/value pairs to a stream.
-func (r *Redis) CreateStream(key string, id string, keyVals ...[]string) (string, error) {
-	parts := strings.Split(id, "-")
-	if len(parts) != 2 {
-		return "", errInvalidStreamId
+// CreateStream receives key, ID, and field/value arguments without XADD.
+func (r *Redis) CreateStream(args []string) (string, error) {
+	return r.parseStreamArgs(args)
+}
+
+// parseStreamArgs receives key, ID, and field/value arguments without XADD.
+func (r *Redis) parseStreamArgs(args []string) (string, error) {
+	if len(args) < 4 {
+		return "", errInvalidPairs
 	}
-	for _, part := range parts {
-		if part == "" || strings.IndexFunc(part, func(c rune) bool { return c < '0' || c > '9' }) >= 0 {
-			return "", errInvalidStreamId
-		}
-	}
-	timestamp, timeErr := strconv.ParseUint(parts[0], 10, 64)
-	seqNum, seqErr := strconv.ParseUint(parts[1], 10, 64)
-	if timeErr != nil || seqErr != nil {
-		return "", errInvalidStreamId
-	}
-	if timestamp == 0 && seqNum == 0 {
-		return "", errStreamIdIsZero
-	}
-	for _, pair := range keyVals {
-		if len(pair) != 2 {
-			return "", errInvalidPairs
-		}
+	values, err := parseKeyValues(args[2:])
+	if err != nil {
+		return "", err
 	}
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	key := args[0]
 	entry, ok := r.store[key]
-	if ok {
-		if entry.T != StreamType {
-			return "", ErrWrongType
-		}
-		if timestamp < entry.Stream.lastTimeStamp || (timestamp == entry.Stream.lastTimeStamp && seqNum <= entry.Stream.lastSeqNum) {
-			return "", errStreamIdTooSmall
-		}
+	if ok && entry.T != StreamType {
+		return "", ErrWrongType
+	}
+	if !ok {
+		entry = &Entry{T: StreamType}
 	}
 
-	newEntry := StreamEntry(id, keyVals)
-	if !ok {
-		r.store[key] = newEntry
-	} else {
-		entry.Stream.id = append(entry.Stream.id, id)
-		entry.Stream.pairs[id] = newEntry.Stream.pairs[id]
-		entry.Stream.lastTimeStamp = timestamp
-		entry.Stream.lastSeqNum = seqNum
+	id, err := parseStreamId(entry, args[1])
+	if err != nil {
+		return "", err
 	}
-	return id, nil
+	if err := validateId(entry, id); err != nil {
+		return "", err
+	}
+
+	if !ok {
+		entry = StreamEntry(id, values)
+	} else {
+		addStreamEntry(entry, id, values)
+	}
+	r.store[key] = entry
+	return strconv.FormatUint(id.Millis, 10) + "-" + strconv.FormatUint(id.Seq, 10), nil
+}
+
+func validateId(entry *Entry, id StreamID) error {
+	if id == (StreamID{}) {
+		return errStreamIdIsZero
+	}
+	lastID := entry.Stream.lastID
+	if id.Millis < lastID.Millis || (id.Millis == lastID.Millis && id.Seq <= lastID.Seq) {
+		return errStreamIdTooSmall
+	}
+	return nil
+}
+
+// addStreamEntry appends a validated record while r.mu is held, or before publication.
+func addStreamEntry(entry *Entry, streamId StreamID, records []FieldValue) {
+	entry.Stream.entries = append(entry.Stream.entries, StreamRecord{ID: streamId, Fields: records})
+	entry.Stream.lastID = streamId
+}
+
+func parseKeyValues(kv []string) ([]FieldValue, error) {
+	if len(kv) == 0 || len(kv)%2 != 0 {
+		return nil, errInvalidPairs
+	}
+	values := make([]FieldValue, 0, len(kv)/2)
+	for i := 0; i < len(kv); i += 2 {
+		values = append(values, FieldValue{Field: kv[i], Value: kv[i+1]})
+	}
+	return values, nil
+}
+
+func parseStreamId(entry *Entry, id string) (StreamID, error) {
+	lastID := entry.Stream.lastID
+	if id == "*" {
+		timestamp := max(uint64(time.Now().UnixMilli()), lastID.Millis)
+		if timestamp == lastID.Millis && lastID.Seq == math.MaxUint64 {
+			if timestamp == math.MaxUint64 {
+				return StreamID{}, errStreamIdOverflow
+			}
+			return StreamID{Millis: timestamp + 1}, nil
+		}
+		return generateSeqNumber(lastID, timestamp)
+	}
+
+	parts := strings.Split(id, "-")
+	if len(parts) != 2 {
+		return StreamID{}, errInvalidStreamId
+	}
+	timestamp, err := parseStreamNumber(parts[0])
+	if err != nil {
+		return StreamID{}, err
+	}
+	if parts[1] == "*" {
+		return generateSeqNumber(lastID, timestamp)
+	}
+	sequence, err := parseStreamNumber(parts[1])
+	if err != nil {
+		return StreamID{}, err
+	}
+	return StreamID{Millis: timestamp, Seq: sequence}, nil
+}
+
+func parseStreamNumber(part string) (uint64, error) {
+	if part == "" || strings.IndexFunc(part, func(c rune) bool { return c < '0' || c > '9' }) >= 0 {
+		return 0, errInvalidStreamId
+	}
+	value, err := strconv.ParseUint(part, 10, 64)
+	if err != nil {
+		return 0, errInvalidStreamId
+	}
+	return value, nil
+}
+
+func generateSeqNumber(lastId StreamID, timestamp uint64) (StreamID, error) {
+	if lastId.Millis == timestamp {
+		if lastId.Seq == math.MaxUint64 {
+			return StreamID{}, errStreamIdOverflow
+		}
+		return StreamID{Millis: timestamp, Seq: lastId.Seq + 1}, nil
+	}
+	return StreamID{Millis: timestamp}, nil
 }

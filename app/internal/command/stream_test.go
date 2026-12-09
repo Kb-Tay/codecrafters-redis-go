@@ -24,7 +24,12 @@ func TestXAdd(t *testing.T) {
 		{[]string{"XADD", "other", "0-1", "field", "value"}, "$3\r\n0-1\r\n"},
 		{[]string{"XADD", "string", "1-0", "field", "value"}, "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n"},
 		{[]string{"XADD", "events", "bad", "field", "value"}, "-ERR Invalid stream ID specified as stream command argument\r\n"},
+		{[]string{"XADD"}, "-ERR wrong number of arguments for 'xadd' command\r\n"},
+		{[]string{"XADD", "events"}, "-ERR wrong number of arguments for 'xadd' command\r\n"},
+		{[]string{"XADD", "events", "3-0"}, "-ERR wrong number of arguments for 'xadd' command\r\n"},
 		{[]string{"XADD", "events", "3-0", "field"}, "-ERR wrong number of arguments for 'xadd' command\r\n"},
+		{[]string{"XADD", "events", "3-0", "field", "value", "unpaired"}, "-ERR wrong number of arguments for 'xadd' command\r\n"},
+		{[]string{"XADD", "events", "2-*", "field", "value with spaces"}, "$3\r\n2-1\r\n"},
 	}
 	for _, tc := range tests {
 		if got := Exec(r, tc.args); got != tc.want {
