@@ -122,8 +122,6 @@ func Exec(r *redis.Redis, args []string) string {
 			return wrongArity(name)
 		}
 
-		log.Println("hi")
-
 		records, err := r.QueryStream(args[1:])
 		if err != nil {
 			return resp.Error(err)
