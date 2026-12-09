@@ -165,3 +165,50 @@ func generateSeqNumber(lastId StreamID, timestamp uint64) (StreamID, error) {
 	}
 	return StreamID{Millis: timestamp}, nil
 }
+
+func (r *Redis) QueryStream(args []string) ([]StreamRecord, error) {
+	if len(args) != 3 {
+		return nil, errors.New("ERR wrong number of arguments for 'xrange' command")
+	}
+
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	key := args[0]
+	entry, ok := r.store[key]
+	if ok && entry.T != StreamType {
+		return nil, ErrWrongType
+	}
+	if !ok {
+		entry = &Entry{T: StreamType}
+	}
+
+	// Parse timestamps of start and end; sequence numbers are not compared.
+	startPart, _, _ := strings.Cut(args[1], "-")
+	endPart, _, _ := strings.Cut(args[2], "-")
+	start, err := parseStreamNumber(startPart)
+	if err != nil {
+		return nil, err
+	}
+	end, err := parseStreamNumber(endPart)
+	if err != nil {
+		return nil, err
+	}
+
+	result := make([]StreamRecord, 0)
+	for _, e := range entry.Stream.entries {
+		// The parsed stream ID already contains the timestamp.
+		timestamp := e.ID.Millis
+
+		// Entries are ordered, so stop once the timestamp exceeds end.
+		if timestamp > end {
+			return result, nil
+		}
+
+		// Include timestamps at or after start.
+		if timestamp >= start {
+			result = append(result, e)
+		}
+	}
+	return result, nil
+}

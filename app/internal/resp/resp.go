@@ -99,15 +99,28 @@ func NullStr() string {
 	return "$-1\r\n"
 }
 
+// Array combines already encoded RESP values, including nested arrays.
+func Array(items []string) string {
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "*%d\r\n", len(items))
+	for _, item := range items {
+		sb.WriteString(item)
+	}
+	return sb.String()
+}
+
 func List(items []redis.Entry) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "*%d\r\n", len(items))
 
 	for _, item := range items {
-		if item.T == redis.ListType {
+		switch item.T {
+		case redis.ListType:
 			sb.WriteString(List(item.List))
-		} else {
+
+		case redis.StringType:
 			sb.WriteString(BulkStr(item.String))
+
 		}
 	}
 

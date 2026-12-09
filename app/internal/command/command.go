@@ -3,6 +3,7 @@ package command
 import (
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"strconv"
 	"strings"
@@ -115,6 +116,33 @@ func Exec(r *redis.Redis, args []string) string {
 			return resp.Error(err)
 		}
 		return resp.BulkStr(id)
+
+	case "XRANGE":
+		if len(args) != 4 {
+			return wrongArity(name)
+		}
+
+		log.Println("hi")
+
+		records, err := r.QueryStream(args[1:])
+		if err != nil {
+			return resp.Error(err)
+		}
+
+		respArr := make([]string, 0, len(records))
+		for _, r := range records {
+			id := resp.BulkStr(strconv.FormatUint(r.ID.Millis, 10) + "-" + strconv.FormatUint(r.ID.Seq, 10))
+
+			fv := make([]string, 0, 2*len(r.Fields))
+			for _, f := range r.Fields {
+				fv = append(fv, resp.BulkStr(f.Field))
+				fv = append(fv, resp.BulkStr(f.Value))
+			}
+
+			respArr = append(respArr, resp.Array([]string{id, resp.Array(fv)}))
+		}
+
+		return resp.Array(respArr)
 
 	default:
 		return resp.Error(fmt.Errorf("ERR unknown command %q", name))
