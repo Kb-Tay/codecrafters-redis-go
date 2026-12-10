@@ -73,3 +73,32 @@ func TestXRange(t *testing.T) {
 		}
 	}
 }
+
+func TestXRead(t *testing.T) {
+	r := redis.New()
+	if _, err := r.CreateStream([]string{"some_key", "1526985054079-0", "temperature", "37", "humidity", "94"}); err != nil {
+		t.Fatal(err)
+	}
+	want := "*1\r\n*2\r\n$8\r\nsome_key\r\n*1\r\n*2\r\n$15\r\n1526985054079-0\r\n*4\r\n$11\r\ntemperature\r\n$2\r\n37\r\n$8\r\nhumidity\r\n$2\r\n94\r\n"
+	r.Set("string", "value", 0)
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"XREAD", "STREAMS", "some_key", "0-0"}, want},
+		{[]string{"XREAD", "streams", "some_key", "1526985054078-99"}, want},
+		{[]string{"XREAD", "STREAMS", "some_key", "1526985054079-0"}, "*-1\r\n"},
+		{[]string{"XREAD", "STREAMS", "some_key", "1526985054080-0"}, "*-1\r\n"},
+		{[]string{"XREAD", "STREAMS", "missing", "0-0"}, "*-1\r\n"},
+		{[]string{"XREAD", "STREAMS", "string", "0-0"}, "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n"},
+		{[]string{"XREAD", "STREAMS", "some_key", "bad"}, "-ERR Invalid stream ID specified as stream command argument\r\n"},
+		{[]string{"XREAD", "STREAMS", "some_key", "1-"}, "-ERR Invalid stream ID specified as stream command argument\r\n"},
+		{[]string{"XREAD", "STREAMS", "some_key", "1-18446744073709551616"}, "-ERR Invalid stream ID specified as stream command argument\r\n"},
+		{[]string{"XREAD", "WRONG", "some_key", "0-0"}, "-ERR syntax error\r\n"},
+		{[]string{"XREAD"}, "-ERR wrong number of arguments for 'xread' command\r\n"},
+	} {
+		if got := Exec(r, tc.args); got != tc.want {
+			t.Errorf("Exec(%q) = %q, want %q", tc.args, got, tc.want)
+		}
+	}
+}

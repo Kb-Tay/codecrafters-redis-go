@@ -167,6 +167,48 @@ func generateSeqNumber(lastId StreamID, timestamp uint64) (StreamID, error) {
 }
 
 func (r *Redis) QueryStream(args []string) ([]StreamRecord, error) {
+	if len(args) != 2 {
+		return nil, errors.New("ERR wrong number of arguments for 'xread' command")
+	}
+
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	key := args[0]
+	entry, ok := r.store[key]
+	if ok && entry.T != StreamType {
+		return nil, ErrWrongType
+	}
+	if !ok {
+		entry = &Entry{T: StreamType}
+	}
+
+	id := args[1]
+	front, back, hasSeq := strings.Cut(id, "-")
+
+	timestamp, err := parseStreamNumber(front)
+	if err != nil {
+		return nil, err
+	}
+	var seqNum uint64
+	if hasSeq {
+		seqNum, err = parseStreamNumber(back)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	result := make([]StreamRecord, 0)
+	for _, r := range entry.Stream.entries {
+		if r.ID.Millis > timestamp || (r.ID.Millis == timestamp && r.ID.Seq > seqNum) {
+			result = append(result, r)
+		}
+	}
+
+	return result, nil
+}
+
+func (r *Redis) QueryStreamByRange(args []string) ([]StreamRecord, error) {
 	if len(args) != 3 {
 		return nil, errors.New("ERR wrong number of arguments for 'xrange' command")
 	}
@@ -214,6 +256,7 @@ func parseRange(startInput string, endInput string) (uint64, uint64, uint64, uin
 			return 0, 0, 0, 0, err
 		}
 	} else {
+		endTs = math.MaxUint64
 		hasEndSeq = false
 	}
 
@@ -241,7 +284,7 @@ func queryByRange(entry *Entry, startTime uint64, endTime uint64, startSeq uint6
 		seqNum := e.ID.Seq
 
 		// Entries are ordered, so stop once the ID exceeds end.
-		if endTime != 0 && timestamp > endTime || (timestamp == endTime && seqNum > endSeq) {
+		if timestamp > endTime || (timestamp == endTime && seqNum > endSeq) {
 			return result, nil
 		}
 

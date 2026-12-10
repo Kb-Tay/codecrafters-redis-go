@@ -121,29 +121,59 @@ func Exec(r *redis.Redis, args []string) string {
 			return wrongArity(name)
 		}
 
-		records, err := r.QueryStream(args[1:])
+		records, err := r.QueryStreamByRange(args[1:])
+
 		if err != nil {
 			return resp.Error(err)
 		}
 
-		respArr := make([]string, 0, len(records))
-		for _, r := range records {
-			id := resp.BulkStr(strconv.FormatUint(r.ID.Millis, 10) + "-" + strconv.FormatUint(r.ID.Seq, 10))
+		respArr := parseStreamRecords(records)
+		return resp.Array(respArr)
 
-			fv := make([]string, 0, 2*len(r.Fields))
-			for _, f := range r.Fields {
-				fv = append(fv, resp.BulkStr(f.Field))
-				fv = append(fv, resp.BulkStr(f.Value))
-			}
-
-			respArr = append(respArr, resp.Array([]string{id, resp.Array(fv)}))
+	case "XREAD":
+		if len(args) != 4 {
+			return wrongArity(name)
+		}
+		if !strings.EqualFold(args[1], "STREAMS") {
+			return resp.Error(errSyntax)
 		}
 
-		return resp.Array(respArr)
+		records, err := r.QueryStream(args[2:])
+		if err != nil {
+			return resp.Error(err)
+		}
+		if len(records) == 0 {
+			return "*-1\r\n"
+		}
+		streamResp := parseStreamRecords(records)
+		recordsArr := resp.Array(streamResp)
+		keyStr := resp.BulkStr(args[2])
+
+		keyRecords := make([]string, 0)
+		keyRecords = append(keyRecords, keyStr, recordsArr)
+
+		return resp.Array([]string{resp.Array(keyRecords)})
 
 	default:
 		return resp.Error(fmt.Errorf("ERR unknown command %q", name))
 	}
+}
+
+func parseStreamRecords(records []redis.StreamRecord) []string {
+	respArr := make([]string, 0, len(records))
+	for _, r := range records {
+		id := resp.BulkStr(strconv.FormatUint(r.ID.Millis, 10) + "-" + strconv.FormatUint(r.ID.Seq, 10))
+
+		fv := make([]string, 0, 2*len(r.Fields))
+		for _, f := range r.Fields {
+			fv = append(fv, resp.BulkStr(f.Field))
+			fv = append(fv, resp.BulkStr(f.Value))
+		}
+
+		respArr = append(respArr, resp.Array([]string{id, resp.Array(fv)}))
+	}
+
+	return respArr
 }
 
 func execSet(r *redis.Redis, args []string) string {

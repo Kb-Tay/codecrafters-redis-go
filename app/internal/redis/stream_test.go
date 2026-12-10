@@ -171,6 +171,7 @@ func TestQueryStreamRange(t *testing.T) {
 		{"", "2", []StreamID{{1, 0}, {2, 0}, {2, 9}}},
 		{"-", "2", []StreamID{{1, 0}, {2, 0}, {2, 9}}},
 		{"-", "2-0", []StreamID{{1, 0}, {2, 0}}},
+		{"2", "+", []StreamID{{2, 0}, {2, 9}, {3, 0}, {4, 0}}},
 		{"2-9", "2-0", nil},
 		{"2-9", "2-9", []StreamID{{2, 9}}},
 		{"2-1", "3-0", []StreamID{{2, 9}, {3, 0}}},
@@ -182,7 +183,7 @@ func TestQueryStreamRange(t *testing.T) {
 		{"5", "9", nil},
 		{"3", "2", nil},
 	} {
-		records, err := r.QueryStream([]string{"events", tc.start, tc.end})
+		records, err := r.QueryStreamByRange([]string{"events", tc.start, tc.end})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -194,14 +195,14 @@ func TestQueryStreamRange(t *testing.T) {
 			t.Errorf("range %s to %s = %v, want %v", tc.start, tc.end, ids, tc.want)
 		}
 	}
-	if records, err := r.QueryStream([]string{"missing", "1", "3"}); err != nil || len(records) != 0 {
+	if records, err := r.QueryStreamByRange([]string{"missing", "1", "3"}); err != nil || len(records) != 0 {
 		t.Fatalf("missing stream = %v, %v", records, err)
 	}
 	if _, exists := r.store["missing"]; exists {
 		t.Fatal("query created a missing stream")
 	}
 	r.Set("string", "value", 0)
-	if _, err := r.QueryStream([]string{"string", "1", "3"}); !errors.Is(err, ErrWrongType) {
+	if _, err := r.QueryStreamByRange([]string{"string", "1", "3"}); !errors.Is(err, ErrWrongType) {
 		t.Fatalf("wrong-type error = %v", err)
 	}
 	for _, args := range [][]string{
@@ -209,6 +210,42 @@ func TestQueryStreamRange(t *testing.T) {
 		{"events", "1-", "3"}, {"events", "1", "3-bad"},
 		{"events", "1-2-3", "3"}, {"events", "1", "3-18446744073709551616"},
 	} {
+		if _, err := r.QueryStreamByRange(args); err == nil {
+			t.Errorf("expected error for %q", args)
+		}
+	}
+}
+
+func TestQueryStreamAfterID(t *testing.T) {
+	r := New()
+	for _, id := range []string{"1-9", "2-0", "2-1", "3-0"} {
+		if _, err := r.CreateStream([]string{"events", id, "f", "v"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		id   string
+		want []StreamID
+	}{
+		{"1-9", []StreamID{{2, 0}, {2, 1}, {3, 0}}},
+		{"2-0", []StreamID{{2, 1}, {3, 0}}},
+		{"2", []StreamID{{2, 1}, {3, 0}}},
+		{"2-1", []StreamID{{3, 0}}},
+		{"3-0", nil},
+	} {
+		records, err := r.QueryStream([]string{"events", tc.id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []StreamID
+		for _, record := range records {
+			ids = append(ids, record.ID)
+		}
+		if !reflect.DeepEqual(ids, tc.want) {
+			t.Errorf("after %s = %v, want %v", tc.id, ids, tc.want)
+		}
+	}
+	for _, args := range [][]string{nil, {"events"}, {"events", ""}, {"events", "1-bad"}, {"events", "-1"}} {
 		if _, err := r.QueryStream(args); err == nil {
 			t.Errorf("expected error for %q", args)
 		}
