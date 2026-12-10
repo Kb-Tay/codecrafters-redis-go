@@ -192,12 +192,13 @@ func (r *Redis) QueryStream(args []string) ([]StreamRecord, error) {
 }
 
 func parseRange(startInput string, endInput string) (uint64, uint64, uint64, uint64, error) {
+	var err error
+
 	startPart, startSeqPart, hasStartSeq := strings.Cut(startInput, "-")
 	endPart, endSeqPart, hasEndSeq := strings.Cut(endInput, "-")
 
 	var startTs uint64
 	if startInput != "" && startInput != "-" {
-		var err error
 		startTs, err = parseStreamNumber(startPart)
 		if err != nil {
 			return 0, 0, 0, 0, err
@@ -205,9 +206,15 @@ func parseRange(startInput string, endInput string) (uint64, uint64, uint64, uin
 	} else {
 		hasStartSeq = false
 	}
-	endTs, err := parseStreamNumber(endPart)
-	if err != nil {
-		return 0, 0, 0, 0, err
+
+	var endTs uint64
+	if endInput != "" && endInput != "+" {
+		endTs, err = parseStreamNumber(endPart)
+		if err != nil {
+			return 0, 0, 0, 0, err
+		}
+	} else {
+		hasEndSeq = false
 	}
 
 	startSeq, endSeq := uint64(0), uint64(math.MaxUint64)
@@ -234,7 +241,7 @@ func queryByRange(entry *Entry, startTime uint64, endTime uint64, startSeq uint6
 		seqNum := e.ID.Seq
 
 		// Entries are ordered, so stop once the ID exceeds end.
-		if timestamp > endTime || (timestamp == endTime && seqNum > endSeq) {
+		if endTime != 0 && timestamp > endTime || (timestamp == endTime && seqNum > endSeq) {
 			return result, nil
 		}
 
