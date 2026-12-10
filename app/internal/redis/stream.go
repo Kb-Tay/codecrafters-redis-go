@@ -183,33 +183,50 @@ func (r *Redis) QueryStream(args []string) ([]StreamRecord, error) {
 		entry = &Entry{T: StreamType}
 	}
 
-	// Parse timestamps of start and end.
-	startPart, startSeqPart, hasStartSeq := strings.Cut(args[1], "-")
-	endPart, endSeqPart, hasEndSeq := strings.Cut(args[2], "-")
-	startTs, err := parseStreamNumber(startPart)
-	if err != nil {
-		return nil, err
-	}
-	endTs, err := parseStreamNumber(endPart)
+	startTime, startSeq, endTime, endSeq, err := parseRange(args[1], args[2])
 	if err != nil {
 		return nil, err
 	}
 
-	// Parse sequence numbers; omitted bounds include the whole millisecond.
+	return queryByRange(entry, startTime, endTime, startSeq, endSeq)
+}
+
+func parseRange(startInput string, endInput string) (uint64, uint64, uint64, uint64, error) {
+	startPart, startSeqPart, hasStartSeq := strings.Cut(startInput, "-")
+	endPart, endSeqPart, hasEndSeq := strings.Cut(endInput, "-")
+
+	var startTs uint64
+	if startInput != "" && startInput != "-" {
+		var err error
+		startTs, err = parseStreamNumber(startPart)
+		if err != nil {
+			return 0, 0, 0, 0, err
+		}
+	} else {
+		hasStartSeq = false
+	}
+	endTs, err := parseStreamNumber(endPart)
+	if err != nil {
+		return 0, 0, 0, 0, err
+	}
+
 	startSeq, endSeq := uint64(0), uint64(math.MaxUint64)
 	if hasStartSeq {
 		startSeq, err = parseStreamNumber(startSeqPart)
 		if err != nil {
-			return nil, err
+			return 0, 0, 0, 0, err
 		}
 	}
 	if hasEndSeq {
 		endSeq, err = parseStreamNumber(endSeqPart)
 		if err != nil {
-			return nil, err
+			return 0, 0, 0, 0, err
 		}
 	}
+	return startTs, startSeq, endTs, endSeq, nil
+}
 
+func queryByRange(entry *Entry, startTime uint64, endTime uint64, startSeq uint64, endSeq uint64) ([]StreamRecord, error) {
 	result := make([]StreamRecord, 0)
 	for _, e := range entry.Stream.entries {
 		// The parsed stream ID already contains the timestamp.
@@ -217,14 +234,15 @@ func (r *Redis) QueryStream(args []string) ([]StreamRecord, error) {
 		seqNum := e.ID.Seq
 
 		// Entries are ordered, so stop once the ID exceeds end.
-		if timestamp > endTs || (timestamp == endTs && seqNum > endSeq) {
+		if timestamp > endTime || (timestamp == endTime && seqNum > endSeq) {
 			return result, nil
 		}
 
 		// Include IDs at or after start.
-		if timestamp > startTs || (timestamp == startTs && seqNum >= startSeq) {
+		if timestamp > startTime || (timestamp == startTime && seqNum >= startSeq) {
 			result = append(result, e)
 		}
 	}
+
 	return result, nil
 }

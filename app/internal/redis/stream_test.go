@@ -168,6 +168,9 @@ func TestQueryStreamRange(t *testing.T) {
 		want       []StreamID
 	}{
 		{"2", "3", []StreamID{{2, 0}, {2, 9}, {3, 0}}},
+		{"", "2", []StreamID{{1, 0}, {2, 0}, {2, 9}}},
+		{"-", "2", []StreamID{{1, 0}, {2, 0}, {2, 9}}},
+		{"-", "2-0", []StreamID{{1, 0}, {2, 0}}},
 		{"2-9", "2-0", nil},
 		{"2-9", "2-9", []StreamID{{2, 9}}},
 		{"2-1", "3-0", []StreamID{{2, 9}, {3, 0}}},
