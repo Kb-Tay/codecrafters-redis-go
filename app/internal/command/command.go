@@ -131,7 +131,7 @@ func Exec(r *redis.Redis, args []string) string {
 		return resp.Array(respArr)
 
 	case "XREAD":
-		if len(args) != 4 {
+		if len(args) < 4 || (len(args)-2)%2 != 0 {
 			return wrongArity(name)
 		}
 		if !strings.EqualFold(args[1], "STREAMS") {
@@ -142,13 +142,14 @@ func Exec(r *redis.Redis, args []string) string {
 		if err != nil {
 			return resp.Error(err)
 		}
-		if len(records) == 0 {
-			return "*-1\r\n"
-		}
-	
+
 		streamsArr := make([]string, 0)
 
-		for i, r := range(records) {
+		for i, r := range records {
+			if len(r) == 0 {
+				continue
+			}
+
 			streamResp := parseStreamRecords(r)
 			recordsArr := resp.Array(streamResp)
 			keyStr := resp.BulkStr(args[i+2])
@@ -156,6 +157,10 @@ func Exec(r *redis.Redis, args []string) string {
 			keyRecords := make([]string, 0)
 			keyRecords = append(keyRecords, keyStr, recordsArr)
 			streamsArr = append(streamsArr, resp.Array(keyRecords))
+		}
+
+		if len(streamsArr) == 0 {
+			return "*-1\r\n"
 		}
 
 		return resp.Array(streamsArr)
