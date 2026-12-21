@@ -216,6 +216,63 @@ func TestQueryStreamRange(t *testing.T) {
 	}
 }
 
+func TestQueryMultipleStreams(t *testing.T) {
+	r := New()
+	for _, args := range [][]string{
+		{"first-stream", "1-0", "f", "first"},
+		{"first-stream", "2-0", "f", "second"},
+		{"second-stream", "3-0", "f", "third"},
+	} {
+		if _, err := r.CreateStream(args); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := r.QueryMultipleStreams([]string{
+		"second-stream", "missing", "first-stream", "first-stream",
+		"0-0", "0", "1", "2-0",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := [][]StreamRecord{
+		{{ID: StreamID{3, 0}, Fields: []FieldValue{{"f", "third"}}}},
+		{},
+		{{ID: StreamID{2, 0}, Fields: []FieldValue{{"f", "second"}}}},
+		{},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("records = %#v, want %#v", got, want)
+	}
+	if _, exists := r.store["missing"]; exists {
+		t.Fatal("query created a missing stream")
+	}
+
+	got, err = r.QueryMultipleStreams([]string{"second-stream", "0"})
+	if err != nil || !reflect.DeepEqual(got, want[:1]) {
+		t.Fatalf("single stream = %#v, %v; want %#v", got, err, want[:1])
+	}
+
+	r.Set("string", "value", 0)
+	for _, tc := range []struct {
+		args []string
+		want error
+	}{
+		{[]string{"first-stream", "second-stream", "0", "bad"}, errInvalidStreamId},
+		{[]string{"first-stream", "missing", "0", "1-"}, errInvalidStreamId},
+		{[]string{"first-stream", "string", "0", "0"}, ErrWrongType},
+	} {
+		if records, err := r.QueryMultipleStreams(tc.args); records != nil || !errors.Is(err, tc.want) {
+			t.Errorf("query %q = %#v, %v; want nil, %v", tc.args, records, err, tc.want)
+		}
+	}
+	for _, args := range [][]string{nil, {}, {"first-stream"}, {"first-stream", "second-stream", "0"}} {
+		if records, err := r.QueryMultipleStreams(args); records != nil || err == nil {
+			t.Errorf("query %q = %#v, %v; want nil and an arity error", args, records, err)
+		}
+	}
+}
+
 func TestQueryStreamAfterID(t *testing.T) {
 	r := New()
 	for _, id := range []string{"1-9", "2-0", "2-1", "3-0"} {

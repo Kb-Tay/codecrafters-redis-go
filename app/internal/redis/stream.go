@@ -166,6 +166,26 @@ func generateSeqNumber(lastId StreamID, timestamp uint64) (StreamID, error) {
 	return StreamID{Millis: timestamp}, nil
 }
 
+// QueryMultipleStreams receives all stream keys followed by their respective IDs.
+// Results retain one slot per key, including streams with no matching records.
+func (r *Redis) QueryMultipleStreams(args []string) ([][]StreamRecord, error) {
+	if len(args) < 2 || len(args)%2 != 0 {
+		return nil, errors.New("ERR wrong number of arguments for 'xread' command")
+	}
+
+	num := len(args) / 2
+	records := make([][]StreamRecord, num)
+	for i, key := range args[:num] {
+		result, err := r.QueryStream([]string{key, args[num+i]})
+		if err != nil {
+			return nil, err
+		}
+		records[i] = result
+	}
+
+	return records, nil
+}
+
 func (r *Redis) QueryStream(args []string) ([]StreamRecord, error) {
 	if len(args) != 2 {
 		return nil, errors.New("ERR wrong number of arguments for 'xread' command")

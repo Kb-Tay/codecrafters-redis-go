@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/bubbles/key"
 	"github.com/codecrafters-io/redis-starter-go/app/internal/redis"
 	"github.com/codecrafters-io/redis-starter-go/app/internal/resp"
 )
@@ -138,27 +139,34 @@ func Exec(r *redis.Redis, args []string) string {
 			return resp.Error(errSyntax)
 		}
 
-		records, err := r.QueryStream(args[2:])
+		records, err := r.QueryMultipleStreams(args[2:])
 		if err != nil {
 			return resp.Error(err)
 		}
 		if len(records) == 0 {
 			return "*-1\r\n"
 		}
-		streamResp := parseStreamRecords(records)
-		recordsArr := resp.Array(streamResp)
-		keyStr := resp.BulkStr(args[2])
+	
+		streamsArr := make([]string, 0)
 
-		keyRecords := make([]string, 0)
-		keyRecords = append(keyRecords, keyStr, recordsArr)
+		for i, r := range(records) {
+			streamResp := parseStreamRecords(r)
+			recordsArr := resp.Array(streamResp)
+			keyStr := resp.BulkStr(args[i+2])
 
-		return resp.Array([]string{resp.Array(keyRecords)})
+			keyRecords := make([]string, 0)
+			keyRecords = append(keyRecords, keyStr, recordsArr)
+			streamsArr = append(streamsArr, resp.Array(keyRecords))
+		}
+
+		return resp.Array(streamsArr)
 
 	default:
 		return resp.Error(fmt.Errorf("ERR unknown command %q", name))
 	}
 }
 
+// returns a resp array of the all keys to an id
 func parseStreamRecords(records []redis.StreamRecord) []string {
 	respArr := make([]string, 0, len(records))
 	for _, r := range records {
