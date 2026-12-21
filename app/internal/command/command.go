@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/key"
 	"github.com/codecrafters-io/redis-starter-go/app/internal/redis"
 	"github.com/codecrafters-io/redis-starter-go/app/internal/resp"
 )
